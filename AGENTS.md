@@ -21,6 +21,8 @@
 - `tests/` — black-box unit/contract/integration/e2e tests.
 - `web/` — Vue admin UI and committed `web/dist`.
 - `docs/` — official API snapshots only.
+- `.github/workflows/` — reusable CI and tag-triggered Release, never production deployment.
+- `RELEASE.md` — versioning, packaging, licensing, and release procedure.
 
 ## Identity
 
@@ -96,6 +98,12 @@ If dependency downloads fail, set `GOPROXY=https://goproxy.cn,direct`.
 - Keep `MaxOpenConns(1)`.
 - Do not write SQLite tables outside `internal/store`.
 - Group schedule writes use revision CAS.
+
+## Licensing And Release
+
+- Project code is MIT; preserve third-party notices and font OFL licenses.
+- Release changes follow `RELEASE.md`; run `bash scripts/test-release.sh` and verify local archives.
+- Never publish a guessed version or deploy servers without explicit instruction.
 
 ## Commit And PR
 

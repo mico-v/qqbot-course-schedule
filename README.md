@@ -13,6 +13,8 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 当前架构、身份、端口、SQLite v7、测试和 CI |
 | [PLAN.md](PLAN.md) | 当前功能规格、边界和决策 |
 | [DEV-GUIDE.md](DEV-GUIDE.md) | 本地开发、调试、测试和部署流程 |
+| [RELEASE.md](RELEASE.md) | CI/CD、版本标签、Release 附件与发布步骤 |
+| [deploy/README.md](deploy/README.md) | 服务器安装、升级与运维 |
 | [CONNECT.md](CONNECT.md) | QQ 平台接入与验收 |
 | [REFACTOR-GUIDE.md](REFACTOR-GUIDE.md) | 已结束重构的历史归档 |
 | [COVERAGE-AstrBot.md](COVERAGE-AstrBot.md) | AstrBot 适配度研究 |
@@ -72,6 +74,12 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 当前 Go 总覆盖率 77.8%，CI 强制 75% 下限。后续覆盖率阶梯记录在
 [ARCHITECTURE.md](ARCHITECTURE.md#83-必须通过的检查)。
 
+## CI/CD 与 Release
+
+Pull Request 和 `main` 推送自动检查 Go 与 Web；推送 `v*` 版本标签时，复用完整门禁，
+构建 Linux amd64/arm64 静态运行包，附 SHA-256 校验和并发布 GitHub Release。
+正式版本与预发布分开标记，不自动部署服务器。详见 [RELEASE.md](RELEASE.md)。
+
 ## 部署
 
 ```bash
@@ -98,4 +106,5 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 
 ## 许可证
 
-待定。功能设计源自作者自有项目；部分框架思路参考 MIT 项目。
+本项目使用 [MIT 许可证](LICENSE)。字体及第三方依赖保留各自许可证，
+见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

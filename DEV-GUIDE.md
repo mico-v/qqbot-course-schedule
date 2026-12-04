@@ -47,11 +47,13 @@ webhook 监听中 addr=127.0.0.1:18080 path=/webhook
 
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
-| Go | ≥ 1.25（本机 1.27） | 使用 `embed`、`log/slog`、`time/tzdata` |
+| Go | 以 `go.mod` 为准（当前最低 1.26.0） | 使用 `embed`、`log/slog`、`time/tzdata` |
 | GOPROXY | `https://goproxy.cn,direct` | 本机直连 proxy.golang.org 超时 |
 | 公网地址 | HTTPS，端口 80/443/8080/8443 | QQ 平台只允许这四个回调端口 |
 | SQLite | 无需安装 | `modernc.org/sqlite` 纯 Go |
 | 调试工具 | `curl`、`jq`、`sqlite3`（可选）、`cloudflared`/`frp`（本地联调） | |
+| Node.js / npm | Node 22 / 随附 npm | 仅 Web 开发、CI 与发布许可收集需要；运行服务器无需安装 |
+| Python 3 | 完整门禁与发布打包需要 | 发布脚本测试、标准库收集第三方许可证 |
 | 可选 | 无 | 渲染为纯 Go（已定），不需要 Chromium |
 
 ---
@@ -662,7 +664,7 @@ bot.example.com {
 - 代码注释与日志用英文；用户可见文案与 Go error 用中文。
 - 包名小写单词；导出符号必须有 doc comment。
 - 配置与常量集中在 `internal/config` 与各领域包，避免魔法数字；上限与 [PLAN.md](PLAN.md#33-上限) 一致。
-- 提交信息：`type(scope): 描述`，type ∈ `feat/fix/docs/refactor/test/chore`，描述用中文，例如：
+- 提交信息：`type(scope): 描述`，type ∈ `feat/fix/docs/refactor/test/chore/style/ci`，描述用中文，例如：
 
 ```
 feat(schedule): 实现 /课表 日期解析与卡片渲染
@@ -690,3 +692,12 @@ docs(plan): 补充 ICS 导入失败排查说明
 | 时间差 8 小时 | 用了 UTC | 统一 `schedule.LocalTZ`；`_now_iso` 仅记账 |
 | `go build` 卡住 | proxy.golang.org 不可达 | `go env -w GOPROXY=https://goproxy.cn,direct` |
 | 导入课表提示解析失败 | 文件不是 iCalendar / 编码异常 | 查看 `journalctl -u qqbot-course-schedule`，失败原件留存于 `data/failed_ics/`；支持 UTF-8/GBK/UTF-16 |
+
+## CI/CD 与发布
+
+日常 CI 与标签发布复用 `.github/workflows/ci.yml`，门禁不因发布而降低。
+发布流程、权限、版本规则、支持的平台和本地打包见 [RELEASE.md](RELEASE.md)。
+打包后生成的附件应放在 `/tmp`，不得提交真实配置或运行数据。
+GitHub Release 不等同于生产部署；部署继续由维护者显式执行。
+
+项目代码采用 MIT；变更或新增第三方资源时同步维护 `THIRD_PARTY_NOTICES.md` 与原许可证。

@@ -11,6 +11,7 @@ if [[ -n "$(gofmt -l .)" ]]; then
 	exit 1
 fi
 bash scripts/check-architecture.sh
+bash scripts/test-release.sh
 go vet ./cmd/... ./internal/... ./tests/... ./web
 go test -race -shuffle=on -count=1 \
 	-covermode=atomic -coverpkg=./internal/... \

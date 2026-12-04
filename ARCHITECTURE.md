@@ -457,6 +457,7 @@ Go job：
 
 - `gofmt`
 - 架构守卫
+- 发布辅助脚本的 Bash 语法与 Python 契约测试
 - `go vet`
 - `go test -race -shuffle=on -count=1`
 - 总覆盖率和包级门槛
@@ -471,6 +472,17 @@ Web job：
 - `vue-tsc --noEmit`
 - Vite build
 - `web/dist` 一致性
+
+### 8.4 CI/CD 与许可交付
+
+`ci.yml` 同时提供推送/PR/手动检查和 `workflow_call`，`release.yml` 复用相同 Go/Web 门禁。
+标签提交必须属于 `main`；打包 job 只读，最终发布 job 单独获得 `contents: write`。
+运行包面向 Linux amd64/arm64，由 `scripts/package-release.sh` 使用无 CGO 交叉构建生成，
+嵌入版本、保留依赖许可并输出 SHA-256。发布前通过 Draft 阶段完成附件上传，禁止覆盖已公开版本。
+
+项目许可证为 MIT，字体继续使用 SIL OFL 1.1，Go/Web 依赖保留原许可证；
+`THIRD_PARTY_NOTICES.md` 说明边界，发布脚本收集许可副本。CD 不持有生产凭据，不执行服务器部署。
+详细操作见 [RELEASE.md](RELEASE.md)。
 
 ## 9. 工程守卫
 

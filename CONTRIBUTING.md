@@ -56,7 +56,8 @@
 | HTTP API/错误码 | `PLAN.md`、`DEV-GUIDE.md` |
 | 模块、端口、依赖方向 | `ARCHITECTURE.md`、`DEV-GUIDE.md`、`AGENTS.md` |
 | 文件目录、测试目录 | `ARCHITECTURE.md`、`DEV-GUIDE.md`、`AGENTS.md` |
-| 测试与 CI | `ARCHITECTURE.md`、`DEV-GUIDE.md`、`README.md` |
+| 测试与 CI/CD、Release | `ARCHITECTURE.md`、`DEV-GUIDE.md`、`README.md`、`RELEASE.md` |
+| 许可证、第三方资源 | `LICENSE`、`THIRD_PARTY_NOTICES.md` 及资源原许可证 |
 | Web 管理台 | `PLAN.md`、`DEV-GUIDE.md` |
 | 配置、平台回调 | `DEV-GUIDE.md`、`CONNECT.md` |
 | systemd、Caddy、部署脚本 | `deploy/README.md` |
@@ -69,3 +70,10 @@
 - 不通过删除约束来让测试通过。
 - 不在未运行验证的情况下提交或推送。
 - 不在提交说明中使用 `update`、`fix stuff` 等无范围描述。
+
+## 许可与版本发布
+
+提交项目原创代码即同意按仓库 MIT 许可证分发；第三方内容必须保留原始版权与许可声明，
+不能因为根许可证为 MIT 就移除字体或依赖的许可证。
+发布标签与附件遵循 [RELEASE.md](RELEASE.md)，版本发布不自动授权生产部署。
+修改发布脚本时必须运行 `bash scripts/test-release.sh` 并实际验证本地打包及 SHA-256。

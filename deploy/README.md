@@ -2,7 +2,22 @@
 
 目标形态：`/opt/qqbot-course-schedule` + systemd + Caddy 反代（TLS 由 Caddy 提供，机器人只监听 `127.0.0.1`）。
 
-## 一键部署（推荐）
+## 从 GitHub Release 安装或升级
+
+可直接使用 Release 提供的 Linux amd64/arm64 静态运行包，先按 [RELEASE.md](../RELEASE.md)
+验证 `SHA256SUMS` 并解压。包内已嵌入 WebUI、字体及时区数据，服务器无需 Go 或 Node。
+
+首次安装：创建下面“手动步骤”中的服务用户和目录，把包内 `bin/qqbot-course-schedule` 安装到
+`/opt/qqbot-course-schedule/bin/`，从 `config.example.json` 复制并填写真实配置（权限 600），
+安装服务和反代配置后启动。`deploy/deploy.sh` 是源码构建部署工具，不是 Release 安装器。
+
+升级时先备份配置和 SQLite，停止服务，再替换二进制；不要用配置样例覆盖已有 `config.json`，
+也不要删除 `data/`。启动后检查 `/healthz` 与日志中的版本。失败时停服恢复旧二进制；
+若新版本做过数据迁移，回滚前同时核对数据库兼容性，必要时在停服状态下恢复对应备份。
+
+GitHub 工作流只发布 Release，不会上传生产配置、连接服务器或自动重启服务。
+
+## 从源码一键部署
 
 ```bash
 # 本地准备：填写 config.json（可从 config.example.json 复制）
