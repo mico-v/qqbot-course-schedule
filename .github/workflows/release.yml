@@ -125,7 +125,9 @@ jobs:
               --title "$VERSION" --generate-notes
           fi
           gh release upload "$VERSION" ./*.tar.gz SHA256SUMS --clobber
-          release_id=$(gh api "repos/$GH_REPO/releases/tags/$VERSION" --jq '.id')
+          release_id=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq ".[] | select(.tag_name == \"$VERSION\" and .draft) | .id")
+          [[ "$release_id" =~ ^[0-9]+$ ]] || { echo '无法唯一定位 Release 草稿' >&2; exit 1; }
           gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
             -F draft=false -F prerelease="$prerelease" -f make_latest="$latest" >/dev/null
           gh release view "$VERSION" --json url --jq '.url' >> "$GITHUB_STEP_SUMMARY"

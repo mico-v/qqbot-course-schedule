@@ -38,7 +38,8 @@
    ```
 
 3. 在 GitHub Actions 查看 Release 工作流。校验/测试/打包任一步失败，都不会公开 Release。
-4. 工作流先创建 Draft，上传全部附件和校验和，再公开发布并自动生成发布说明。
+4. 工作流先创建 Draft，上传全部附件和校验和，通过分页 Release 列表按版本定位唯一草稿的数字 ID，
+   再公开发布并自动生成发布说明；不使用仅面向已发布版本的按标签 REST 查询来定位 Draft。
 5. 需要回滚时重新部署经过验证的旧版本，不移动或复用已有版本标签。
 
 需要仓库启用 GitHub Actions，并允许发布 job 申请 `contents: write`。建议用仓库规则保护
@@ -90,3 +91,10 @@ bash scripts/package-release.sh v1.2.3 /tmp/qqbot-release
 
 本地打包允许尚未创建的版本标签，以便预检；正式发布工作流额外保证提交与远端标签一致、
 属于 `main` 且全部 CI 通过。打包脚本不访问生产机器、不发布远端 Release。
+
+## 草稿阶段故障恢复
+
+如果测试、打包和附件校验通过，但公开发布步骤失败，应保留已有标签与构建，先核对草稿附件、
+校验和及 `BUILD_INFO`，再定位该版本唯一的草稿数字 ID 完成发布。不要移动标签，也不要把未经
+校验的本地构建替换到该版本。`gh release view --json id` 返回的是 GraphQL ID，不能直接用于
+REST 的 `releases/{release_id}`；应从有权限访问的分页 Release 列表读取数字 `id`。

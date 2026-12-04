@@ -78,7 +78,7 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 
 Pull Request 和 `main` 推送自动检查 Go 与 Web；推送 `v*` 版本标签时，复用完整门禁，
 构建 Linux amd64/arm64 静态运行包，附 SHA-256 校验和并发布 GitHub Release。
-正式版本与预发布分开标记，不自动部署服务器。详见 [RELEASE.md](RELEASE.md)。
+正式版本与预发布分开标记，先完成草稿附件校验再公开发布，不自动部署服务器。详见 [RELEASE.md](RELEASE.md)。
 
 ## 部署
 
