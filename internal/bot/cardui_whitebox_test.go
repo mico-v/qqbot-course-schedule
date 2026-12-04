@@ -38,11 +38,11 @@ func TestCardKeyboards(t *testing.T) {
 
 func TestDayCaptionIncludesPinnedTime(t *testing.T) {
 	day := time.Date(2026, 9, 17, 0, 0, 0, 0, schedule.LocalTZ)
-	if got := dayCaption(day, time.Time{}); got != "2026-09-17 的课表：" {
+	if got := dateCardCaption(dateCardQuery{Day: day, HasQuery: true}, "课表"); got != "2026-09-17 的课表：" {
 		t.Fatalf("caption = %q", got)
 	}
 	at := time.Date(2026, 9, 17, 11, 0, 0, 0, schedule.LocalTZ)
-	if got := dayCaption(day, at); got != "2026-09-17 11:00 的课表：" {
+	if got := dateCardCaption(dateCardQuery{Day: day, At: at, HasQuery: true}, "课表"); got != "2026-09-17 11:00 的课表：" {
 		t.Fatalf("timed caption = %q", got)
 	}
 }
@@ -258,6 +258,16 @@ func TestDateCardCommandsUseSharedButtonPolicy(t *testing.T) {
 				reply := waitMessage(t, fake)
 				explicit := args == "今天" || args == "明天 14:00" || args == "2026-09-17" || args == "今晚"
 				assertDateNavigationReply(t, reply, explicit, 1)
+				if args == "" || args == "第1页" {
+					if prefix == "/时间课表" || format == schedule.SendFormatImage {
+						assertDirectMediaReply(t, reply)
+					} else {
+						markdown := reply["markdown"].(map[string]any)["content"].(string)
+						if !strings.HasPrefix(markdown, "**课程表") {
+							t.Fatalf("default Markdown list gained date caption: %+v", reply)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -299,5 +309,12 @@ func assertDateNavigationReply(t *testing.T, reply map[string]any, want bool, ro
 		if strings.Contains(button["action"].(map[string]any)["data"].(string), "#") {
 			t.Fatalf("date navigation retained page: %+v", button)
 		}
+	}
+}
+
+func assertDirectMediaReply(t *testing.T, reply map[string]any) {
+	t.Helper()
+	if reply["msg_type"] != float64(7) || reply["media"] == nil || reply["markdown"] != nil || reply["keyboard"] != nil || reply["content"] != nil {
+		t.Fatalf("expected image only, without date caption or keyboard: %+v", reply)
 	}
 }

@@ -45,6 +45,7 @@ type fakeQQ struct {
 	failUploads    bool
 	// failMarkdown rejects msg_type=2 so the plain-text fallback can be tested.
 	failMarkdown bool
+	failKeyboard bool
 	avatarURL    string
 }
 
@@ -122,7 +123,13 @@ func (f *fakeQQ) handler() http.Handler {
 		f.mu.Lock()
 		f.messages = append(f.messages, body)
 		failMarkdown := f.failMarkdown
+		failKeyboard := f.failKeyboard
 		f.mu.Unlock()
+		if failKeyboard && body["keyboard"] != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 40034024, "message": "keyboard 消息不可用"})
+			return
+		}
 		if failMarkdown {
 			if msgType, _ := body["msg_type"].(float64); msgType == 2 {
 				w.WriteHeader(http.StatusBadRequest)

@@ -86,7 +86,12 @@ qqbot-course-schedule/
 │   │   ├── commands.go          #   指令注册与处理器
 │   │   ├── inbound.go           #   Inbound 入站事实、Args/Command、收到时刻
 │   │   ├── replier.go           #   被动回复、event_id 回复、5 次计数
-│   │   ├── env.go               #   Env 依赖与卡片发送（媒体 / markdown+键盘）
+│   │   ├── env.go               #   Env 依赖、运行时辅助与 Markdown 查询
+│   │   ├── cardquery.go         #   日期请求意图、页码和回调编解码
+│   │   ├── cardview.go          #   日期视图规格与共用命令/回调编排
+│   │   ├── cardrender.go        #   日卡/榜单适配、共用图片保存和计时
+│   │   ├── timeline.go          #   时间线渲染适配（共用视图和图片完成流程）
+│   │   ├── cardsend.go          #   卡片/列表发送、重试、降级和统计
 │   │   ├── import.go            #   .ics 附件下载与导入、失败留存
 │   │   ├── export.go            #   .ics 导出与公开文件
 │   │   ├── avatars.go           #   成员头像缓存与 QQ 头像
@@ -508,6 +513,8 @@ created, updated, err := bot.SyncPanels(ctx, env, handler)
 
 - `/时间课表 [日期/时间] [第N页]` 始终输出图片；`/课表` 保留图片/Markdown 发送形式，图片支持可选页码；`/上课时长榜 [范围] [第N页]` 在原前 20 名范围内分页。
 - **请求解析**：`cardquery.go` 先解析页码，日期继续调用 `ParseDayQuery`，不得另写日期解析器；将 `DayQuery.HasDate` 保留到共用日期请求模型，回调恢复同一模型，统一编解码日期/查看时间/页码。
+- **视图编排**：`cardview.go` 中的视图规格只声明命令名、说明名称、图片限定和分页能力；命令与回调共用一条处理链。说明文字由请求意图决定，不带日期/时间（含仅页码）不显示说明，因此 `/时间课表` 直接发媒体图片；日卡 Markdown 配置维持列表。
+- **渲染与发送**：`cardrender.go` 共用图片完成步骤（取消检查、保存、URL、尺寸、页码、计时）；`cardsend.go` 共用“带按钮 Markdown → 无按钮 Markdown → 图片/文本”降级。所有平台发送由 `Replier` 负责，取消/超时/被动次数耗尽停止后续尝试，只记录最终统计，不因重试重复落库。
 - **导航策略**：`cardui.go` 统一按“显式日期 + 视图分页策略”决定按钮显隐；仅传时间/页码均不启用日期卡片按钮。时间线只生成日期按钮，日卡图片可额外生成页码按钮；榜单复用分页按钮构造，保留范围导航。旧时间线页码回调及 `day:YYYY-MM-DD[@HH:MM]` 继续可用；发送层统一应用 `Buttons` 开关和发送降级。
 - **时间轴**：成员按名称/OpenID 稳定排序，全部课程先应用覆盖、再按 `[00:00,次日00:00)` 裁剪。分页前从全部定时课程计算最早开始/最晚结束并铺满绘图区，无定时课程回退全天；全天事件单独显示且不参与缩放。
 - **文字与密度**：课程名仅在块内按字素换行并自适应字号，达到最小字号仍放不下才省略，不生成框外明细；重叠分轨，极端密度用成员续行。预览样例含早课、重叠、全天事件、无课与休假；跨日由领域/渲染回归测试覆盖。
@@ -541,7 +548,7 @@ go test ./internal/schedule -run TestDayoff -v
 tests/unit/          公开 API 可验证的纯领域测试
 tests/contract/      端口契约对 fake 与 SQLite 运行同一套用例
 tests/integration/   SQLite、migration、admin、qqapi、schedule
-tests/e2e/           入站 payload 到 ReplyPlan/HTTP 的完整链路
+tests/e2e/           入站 payload 到 Replier/QQ HTTP 的完整链路
 tests/testutil/      fake、临时数据库、fixture 工厂
 tests/testdata/      输入型 ICS、payload、备份
 ```

@@ -14,7 +14,7 @@
 - `internal/app/` — composition, routes, workers, lifecycle.
 - `internal/schedule/` — domain, use cases, ports, identity.
 - `internal/admin/` — admin/public-editor/transfer application layer.
-- `internal/bot/` — chat commands and QQ reply orchestration.
+- `internal/bot/` — chat commands and QQ reply orchestration; date views share request/presentation policy, rendering finalization, and sending/fallback pipelines.
 - `internal/server/` — HTTP binding, auth, error mapping.
 - `internal/store/` — SQLite v7 adapter and v6 compatibility.
 - `internal/webhook/` — signature verification and event dispatch.

@@ -128,6 +128,10 @@ func TestTimelineCommandEmptyInvalidAndDefaultQueries(t *testing.T) {
 		msg.Content = command
 		dispatch(context.Background(), env, handler, msg)
 		reply := waitMessage(t, fake)
+		if command == "/时间课表" {
+			assertDirectMediaReply(t, reply)
+			continue
+		}
 		want := "timeline_"
 		if strings.Contains(command, "999") {
 			want = "页码超出范围"

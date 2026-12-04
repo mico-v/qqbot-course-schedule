@@ -22,7 +22,7 @@ const maxPassiveReplies = 5
 // ErrPassiveLimit means the 5-reply window for the message is exhausted.
 var ErrPassiveLimit = errors.New("被动回复次数已达上限(5)")
 
-// Replier sends replies and proactive messages for one inbound message. It owns
+// Replier sends passive replies for one inbound message. It owns
 // the client and the passive-reply counter, keeping both out of Inbound.
 type Replier struct {
 	Inbound *Inbound
@@ -78,6 +78,14 @@ func (r *Replier) NextSeq() (int, error) {
 	}
 	r.seq++
 	return r.seq, nil
+}
+
+// nextReplySeq stops canceled work before consuming a shared reply slot.
+func (r *Replier) nextReplySeq(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.NextSeq()
 }
 
 // Stats returns the accumulated stage timings.
@@ -198,7 +206,7 @@ func (e *Env) logStats(record schedule.MessageStats) {
 
 // Reply sends a passive text reply and consumes one of the five reply slots.
 func (r *Replier) Reply(ctx context.Context, text string) error {
-	seq, err := r.NextSeq()
+	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
 	}
@@ -242,7 +250,17 @@ func (r *Replier) ReplyMarkdown(ctx context.Context, content string) error {
 // inline keyboard. A failed attempt is not recorded, so a caller that falls
 // back to plain text files the final stage instead.
 func (r *Replier) ReplyMarkdownWithKeyboard(ctx context.Context, content string, keyboard *qqapi.Keyboard) error {
-	seq, err := r.NextSeq()
+	err := r.sendMarkdown(ctx, content, keyboard)
+	if err == nil {
+		r.afterSend(ctx, schedule.StatsStageReply, nil)
+	}
+	return err
+}
+
+// sendMarkdown is the single transport for message and interaction replies.
+// Higher-level fallback pipelines record only their final outcome.
+func (r *Replier) sendMarkdown(ctx context.Context, content string, keyboard *qqapi.Keyboard) error {
+	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
 	}
@@ -271,15 +289,12 @@ func (r *Replier) ReplyMarkdownWithKeyboard(ctx context.Context, content string,
 		return fmt.Errorf("未知消息来源 %q", in.Origin)
 	}
 	r.markSend(start, time.Time{})
-	if err == nil {
-		r.afterSend(ctx, schedule.StatsStageReply, nil)
-	}
 	return err
 }
 
 // ReplyImage sends a passive image message from a public URL.
 func (r *Replier) ReplyImage(ctx context.Context, imageURL string) error {
-	seq, err := r.NextSeq()
+	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
 	}
@@ -313,7 +328,7 @@ func (r *Replier) ReplyImage(ctx context.Context, imageURL string) error {
 
 // ReplyFile sends a passive file message from a public URL.
 func (r *Replier) ReplyFile(ctx context.Context, fileURL, fileName string) error {
-	seq, err := r.NextSeq()
+	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
 	}

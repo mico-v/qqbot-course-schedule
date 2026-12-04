@@ -213,13 +213,7 @@ func (h *Handler) HandleCallback(ctx context.Context, cb *Callback) {
 		if !ok {
 			return
 		}
-		var err error
-		if action == "timeline" {
-			err = sendTimelineView(ctx, h.env, in, r, query)
-		} else {
-			err = sendDayViewPage(ctx, h.env, in, r, query)
-		}
-		if err != nil {
+		if err := sendDateCardView(ctx, h.env, in, r, dateCardView(action), query); err != nil {
 			slog.Error("card callback failed", "view", action, "err", err)
 		}
 	case "rank":

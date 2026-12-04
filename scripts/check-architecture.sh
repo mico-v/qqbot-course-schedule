@@ -16,16 +16,16 @@ schedule_deps="$(go list -deps ./internal/schedule)"
 if grep -qE 'gin-gonic|modernc.org/sqlite|fogleman/gg|robfig/cron' <<<"$schedule_deps"; then
 	fail "架构边界违规：schedule 必须保持纯领域内核"
 fi
-if grep -q 'internal/admin' <<<"$schedule_deps"; then
-	fail "架构边界违规：schedule 不得依赖管理台应用层"
+if grep -qE '^github.com/mico-v/qqbot-course-schedule/internal/(admin|qqapi|render|store)$' <<<"$schedule_deps"; then
+	fail "架构边界违规：schedule 不得依赖 admin、QQ API、渲染或存储适配器"
 fi
 
 admin_deps="$(go list -deps ./internal/admin)"
 if grep -qE 'gin-gonic|modernc.org/sqlite|fogleman/gg|robfig/cron' <<<"$admin_deps"; then
 	fail "架构边界违规：admin 不得依赖 HTTP、SQLite 或渲染实现"
 fi
-if grep -q 'internal/store' <<<"$admin_deps"; then
-	fail "架构边界违规：admin 只能依赖 Storage 端口，不得依赖 store 适配器"
+if grep -qE '^github.com/mico-v/qqbot-course-schedule/internal/(store|render)$' <<<"$admin_deps"; then
+	fail "架构边界违规：admin 只能依赖应用端口，不得依赖存储或渲染适配器"
 fi
 
 # One go list call returns "pkg dep dep ..." per package. The old per-package
@@ -40,8 +40,8 @@ while read -r pkg deps; do
 done < <(go list -f '{{.ImportPath}} {{join .Deps " "}}' ./internal/...)
 
 server_deps="$(go list -deps ./internal/server)"
-if grep -q 'internal/webhook' <<<"$server_deps"; then
-	fail "架构边界违规：server 不得依赖 webhook"
+if grep -qE '^github.com/mico-v/qqbot-course-schedule/internal/(webhook|store)$' <<<"$server_deps"; then
+	fail "架构边界违规：server 不得依赖 webhook 或 store"
 fi
 if ! grep -q 'internal/admin' <<<"$server_deps"; then
 	fail "架构边界违规：server 的管理台路由必须依赖 internal/admin"
@@ -56,7 +56,7 @@ stale_admin_types="$(grep -rnE '^type (ScopeSummary|ScopeMemberSummary|WebEvent|
 bot_imports="$(grep -rl 'internal/store' --include='*.go' --exclude='*_test.go' internal/bot || true)"
 [[ -z "$bot_imports" ]] || fail "架构边界违规：bot 非测试代码不得 import store：\n$bot_imports"
 
-cmd_imports="$(go list -f '{{join .Imports " "}}' ./cmd/bot)"
+cmd_imports="$(go list -f '{{join .Imports " "}}' ./cmd/...)"
 if grep -q 'internal/store' <<<"$cmd_imports"; then
 	fail "架构边界违规：cmd 只能调用 app，不得直接依赖 store"
 fi

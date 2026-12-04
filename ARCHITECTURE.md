@@ -206,7 +206,7 @@ docs/                        QQ 官方文档快照
 
 ### 4.4 `bot`
 
-`env.go` 只保留依赖容器和媒体发送；`group_context.go` 负责群成员上下文与 roster。
+`env.go` 保留依赖容器、运行时辅助和 Markdown 查询入口；`group_context.go` 负责群成员上下文与 roster。
 命令注册、回复、卡片、附件、token 和面板分别放在独立文件。
 
 ### 4.5 图片布局与查询优化
@@ -214,11 +214,29 @@ docs/                        QQ 官方文档快照
 - `schedule/daytimeline.go` 使用 `GroupKey` / `GroupMemberKey`，输出完整的当天课程数据，不持有像素、字体或颜色。
 - `render/card_layout.go` 与 `render/timeline_layout.go` 先计算行高、冲突轨道和页界；绘制只分配单页画布（高度上限 2400px），不截断成员或课程。
 - 时间线在分页前基于全部成员的定时课程计算共享起止时间，非空时间段铺满绘图区；全天事件不扩大时间轴。课程名在块内按字素换行并自适应字号，无框外重复明细。
-- `bot/cardquery.go` 统一解析日期卡片请求并保留显式日期来源；`bot/cardui.go` 统一决定按钮显隐、视图/查看时间保留和分页策略。日卡与时间线共用，回调还原同一请求模型，发送层统一受 `Buttons` 能力开关控制。
-- `bot/timeline.go` 编排独立 `/时间课表`；原日卡与榜单保留已有发送链路。分页回调是无状态参数，不保存新的身份键或课表副本。
+- `bot/cardquery.go` 统一解析日期卡片请求并保留显式日期来源；`bot/cardview.go` 用视图规格统一命令和回调的格式、说明、按钮、页码、空数据和验证错误处理。无日期/时间查询时不生成说明，不因默认日期强制走 Markdown。
+- `bot/cardui.go` 只构造导航；`bot/cardsend.go` 统一能力开关、Markdown 无按钮重试、最终媒体/文本降级、取消/预算停止及最终统计，消息和事件回复都通过 `Replier` 的同一发送实现，不重复选择平台接口。
+- `bot/cardrender.go` 承载日卡/榜单渲染适配，`bot/timeline.go` 承载时间线适配；三种图片共用取消检查、JPEG 保存、公开 URL、尺寸/页码与渲染计时。领域层不持有像素或 QQ 发送策略。
+- 日期及分页回调是无状态参数，不保存新的身份键或课表副本；日卡仍尊重 `send_format`，时间线固定图片，榜单保留范围导航。
 - 全局成员查询复用一次批量读取的当前群课表及成员属性，仅对缺少事件的成员执行全局 resolver；缺少本地课表时所需的当前群标记最多额外加载一次。
 - 成员头像使用请求级总预算、进程级并发限制及同 QQ 下载合并；取消/超时不写入失败负缓存，内存缓存有容量上限。
 - 图片 TTL 清理由 `app` 管理的可取消 worker 执行，不在 JPEG 保存路径扫描目录。
+
+### 4.6 共享行为的归属
+
+复用发生在业务边界，不把不同入口塞进通用 KV、万能处理器或同形 QQ 客户端包装。
+
+| 行为 | 唯一归属 / 复用边界 |
+| --- | --- |
+| 群成员身份、显式全局解析、revision | `schedule` 端口和应用规则；群聊与管理台使用同一坐标/CAS，不各自拼身份 |
+| 日期、课程展开、休假/调休、时长 | `schedule`；渲染、HTTP 和命令不重新实现领域规则 |
+| 日期卡片的默认值、说明、格式和导航 | `bot/cardquery.go` + `cardview.go`；日卡和时间线仅声明差异，命令/回调共用 |
+| 字体、时间轴、轨道、分页与像素 | `render`；不读取数据库或决定 QQ 消息类型 |
+| 图片落盘与渲染结果元数据 | `bot/cardrender.go`；日卡、榜单、时间线共用完成步骤 |
+| 按钮能力、发送降级与最终统计 | `bot/cardsend.go`；图片卡和 Markdown 列表共用，避免中间重试重复计数 |
+| 回复地址、消息/事件路由、被动预算 | `bot/Replier`；取消先于预算消耗，命令和视图不直接挑 QQ 平台接口 |
+| HTTP 鉴权/绑定/错误码 | `server`；业务调用 `admin`，错误统一映射 `server/errors.go`，不复用聊天展示策略 |
+| SQL、事务、迁移与物理隔离 | `store`；入口不绕过端口直接操作表 |
 
 ## 5. 端口与错误契约
 
@@ -343,7 +361,7 @@ POST /webhook
   → GroupMemberKey
   → seen/union attribute
   → schedule use case
-  → ReplyPlan / Replier
+  → cardview / cardsend / Replier
   → QQ API
 ```
 
@@ -404,15 +422,15 @@ ZIP、manifest、ICS 和 backup 工作流在 `internal/admin/transfer.go`。
 
 | 包 | 覆盖率 |
 | --- | ---: |
-| Go 总计 | 77.3% |
+| Go 总计 | 77.8% |
 | `internal/admin` | 75.7% |
-| `internal/bot` | 73.2% |
+| `internal/bot` | 75.1% |
 | `internal/config` | 94.3% |
-| `internal/qqapi` | 71.3% |
+| `internal/qqapi` | 76.2% |
 | `internal/render` | 89.6% |
 | `internal/schedule` | 79.1% |
 | `internal/server` | 77.6% |
-| `internal/store` | 66.8% |
+| `internal/store` | 66.9% |
 | `internal/timing` | 100.0% |
 | `internal/wakeup` | 91.3% |
 | `internal/webhook` | 74.6% |
@@ -458,8 +476,8 @@ Web job：
 
 `scripts/check-architecture.sh` 当前检查：
 
-- schedule/admin 禁止基础设施依赖。
-- server 不依赖 webhook/store。
+- schedule 禁止管理台、QQ API、渲染和存储适配器依赖；admin 禁止 HTTP、SQLite、渲染与存储实现依赖。
+- server 不依赖 webhook/store，所有 cmd 入口不直接依赖 store。
 - bot 非测试代码不依赖 store。
 - cmd 不直接依赖 store。
 - 生产代码不 import tests。

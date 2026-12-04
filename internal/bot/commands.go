@@ -140,14 +140,7 @@ func (h *Handler) handleHelp(ctx context.Context, in *Inbound, r *Replier) error
 }
 
 func (h *Handler) handleScheduleCommand(ctx context.Context, in *Inbound, r *Replier) error {
-	if h.env == nil {
-		return r.Reply(ctx, "课表功能未初始化。")
-	}
-	query, message := parseDateCardQuery(in.Args, h.env.now())
-	if message != "" {
-		return r.Reply(ctx, message)
-	}
-	return sendDayViewPage(ctx, h.env, in, r, query)
+	return h.handleDateCardCommand(ctx, in, r, dayCardView)
 }
 
 func (h *Handler) handleImportCommand(ctx context.Context, in *Inbound, r *Replier) error {
@@ -387,53 +380,6 @@ func (h *Handler) handleSyncPanelCommand(ctx context.Context, in *Inbound, r *Re
 		return r.Reply(ctx, "同步指令面板失败："+err.Error())
 	}
 	return r.Reply(ctx, fmt.Sprintf("指令面板已同步：新建 %d 个，更新 %d 个。", created, updated))
-}
-
-// sendDayViewPage shares date navigation policy across image and Markdown cards.
-func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, query dateCardQuery) error {
-	if env == nil {
-		return r.Reply(ctx, "课表功能未初始化。")
-	}
-	caption := ""
-	if query.HasQuery {
-		caption = dayCaption(query.Day, query.At)
-	}
-	navigation := dateCardNavigation{View: "day", Paginate: true}
-	keyboard := dateCardKeyboard(navigation, query, in.UserOpenID, 1)
-	if env.currentSettings().SendFormat == schedule.SendFormatMarkdown {
-		if query.Page != 1 {
-			return r.Reply(ctx, "Markdown 课表不分页，请使用 /时间课表 或切换为图片格式。")
-		}
-		text, ok, err := env.RenderDayMarkdown(ctx, in, query.Day)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return r.Reply(ctx, "当前会话还没有可展示的课程表。请先让成员导入课表，或在管理后台添加。")
-		}
-		return env.SendDayMarkdownWithKeyboard(ctx, in, r, caption+text, keyboard)
-	}
-	card, ok, err := env.RenderDayCardPage(ctx, in, r, query.Day, query.At, query.Page)
-	if err != nil {
-		if schedule.ErrorKindOf(err) == schedule.ErrorValidation {
-			return r.Reply(ctx, err.Error())
-		}
-		return err
-	}
-	if !ok {
-		return r.Reply(ctx, "当前会话还没有可展示的课程表。请先让成员导入课表，或在管理后台添加。")
-	}
-	keyboard = dateCardKeyboard(navigation, query, in.UserOpenID, card.Pages)
-	return env.SendCardWithText(ctx, in, r, card, keyboard, caption)
-}
-
-// dayCaption is the markdown caption shown above a day schedule, e.g.
-// "2026-10-08 的课表：" or "2026-10-10 08:00 的课表：".
-func dayCaption(day, at time.Time) string {
-	if at.IsZero() {
-		return day.Format("2006-01-02") + " 的课表："
-	}
-	return day.Format("2006-01-02") + " " + at.In(schedule.LocalTZ).Format("15:04") + " 的课表："
 }
 
 func toScheduleMentions(mentions []Mention) []schedule.Mention {
