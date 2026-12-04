@@ -23,6 +23,10 @@ card_file="${CARD_PREVIEW_FILE:-/tmp/qqbot-cardpreview.jpg}"
 go run ./cmd/cardpreview -o "$card_file"
 test -s "$card_file"
 
+timeline_file="${TIMELINE_PREVIEW_FILE:-/tmp/qqbot-timeline-preview.jpg}"
+go run ./cmd/cardpreview -timeline -members 40 -page 2 -o "$timeline_file"
+test -s "$timeline_file"
+
 if [[ "${RUN_WEB:-0}" == "1" ]]; then
 	(
 		cd web

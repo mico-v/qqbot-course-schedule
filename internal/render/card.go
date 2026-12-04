@@ -106,41 +106,27 @@ type DayCardData struct {
 
 // DayCard renders the daily schedule card.
 func (r *Renderer) DayCard(data DayCardData) image.Image {
+	layout, _ := r.LayoutDayCard(data, 1)
+	return r.DrawDayCard(layout)
+}
+
+// DayCardPage renders the requested bounded day/rank page.
+func (r *Renderer) DayCardPage(data DayCardData, page int) (image.Image, PageInfo, error) {
+	layout, err := r.LayoutDayCard(data, page)
+	if err != nil {
+		return nil, PageInfo{}, err
+	}
+	return r.DrawDayCard(layout), layout.PageInfo, nil
+}
+
+// DrawDayCard draws a page previously calculated by LayoutDayCard.
+func (r *Renderer) DrawDayCard(layout DayCardLayout) image.Image {
+	data := layout.Data
 	fc := newFaceCache(r.fonts)
-
-	type nameBlock struct {
-		lines  []string
-		height int
-	}
-	nameBlocks := make([]nameBlock, len(data.Rows))
-	for index, row := range data.Rows {
-		lines := fc.wrapText(displayName(row), 27, nameWidth, true)
-		height := 156
-		if extra := (len(lines) - 1) * nameLineHeight; extra > 0 {
-			height += extra
-		}
-		nameBlocks[index] = nameBlock{lines: lines, height: height}
-	}
-	cardsHeight := 0
-	for index, block := range nameBlocks {
-		cardsHeight += block.height
-		if index > 0 {
-			cardsHeight += cardGap
-		}
-	}
-
+	nameBlocks := layout.names
 	innerWidth := cardWidth - cardLeft*2
-	foldedHeight := foldedStripHeight(len(data.Folded), innerWidth)
-	foldedGap := 0
-	if len(data.Rows) > 0 && len(data.Folded) > 0 {
-		foldedGap = cardGap
-	}
-	bodyHeight := 140
-	if len(data.Rows) > 0 || len(data.Folded) > 0 {
-		bodyHeight = cardsHeight + foldedGap + foldedHeight
-	}
-	height := maxInt(360, headerHeight+bodyHeight+footerHeight)
-
+	foldedHeight, foldedGap := layout.foldedHeight, layout.foldedGap
+	height := layout.height
 	dc := gg.NewContext(cardWidth, height)
 	dc.SetHexColor("#f5f7fc")
 	dc.Clear()

@@ -42,8 +42,10 @@ type Env struct {
 	lastStatsPrune atomic.Int64
 	statsPruning   atomic.Bool
 
-	avatarMu    sync.Mutex
-	avatarCache map[string]avatarCacheEntry
+	avatarMu      sync.Mutex
+	avatarCache   map[string]avatarCacheEntry
+	avatarFlights map[string]*avatarFlight
+	avatarSlots   chan struct{}
 
 	rosterMu       sync.Mutex
 	rosterAttempts map[string]time.Time
@@ -55,6 +57,9 @@ type RenderedCard struct {
 	URL    string
 	Width  int
 	Height int
+	// Page and Pages describe image pagination; zero means a legacy single card.
+	Page  int
+	Pages int
 }
 
 const (
@@ -171,6 +176,11 @@ func (e *Env) PublicBaseURLForLinks() string {
 // parsed from the query; zero keeps the real current time.
 // ok is false when the scope has no saved schedules.
 func (e *Env) RenderDayCard(ctx context.Context, in *Inbound, r *Replier, day, at time.Time) (RenderedCard, bool, error) {
+	return e.RenderDayCardPage(ctx, in, r, day, at, 1)
+}
+
+// RenderDayCardPage builds only the requested bounded page and its avatars.
+func (e *Env) RenderDayCardPage(ctx context.Context, in *Inbound, r *Replier, day, at time.Time, page int) (RenderedCard, bool, error) {
 	start := time.Now()
 	e.EnsureBotAvatar()
 	members, err := e.ScheduleMembers(ctx, in)
@@ -181,7 +191,7 @@ func (e *Env) RenderDayCard(ctx context.Context, in *Inbound, r *Replier, day, a
 	if err != nil || !ok {
 		return RenderedCard{}, ok, err
 	}
-	image := e.Renderer.DayCard(render.DayCardData{
+	layout, err := e.Renderer.LayoutDayCard(render.DayCardData{
 		Title:         card.Title,
 		Subtitle:      card.Subtitle,
 		FoldedTitle:   card.FoldedTitle,
@@ -190,10 +200,17 @@ func (e *Env) RenderDayCard(ctx context.Context, in *Inbound, r *Replier, day, a
 		Folded:        card.Folded,
 		BotAvatar:     e.BotAvatar(),
 		BotName:       e.currentSettings().Nickname,
-		Avatars:       e.memberAvatarsForMembers(ctx, members, rowUserIDs(card.Rows, card.Folded)),
 		DurationLabel: "本节持续",
 		FooterSince:   renderStart(in, start),
-	})
+	}, page)
+	if err != nil {
+		return RenderedCard{}, false, schedule.WithErrorKind(schedule.ErrorValidation, err)
+	}
+	layout.Data.Avatars = e.memberAvatarsForMembers(ctx, members, rowUserIDs(layout.Data.Rows, layout.Data.Folded))
+	if err := ctx.Err(); err != nil {
+		return RenderedCard{}, false, err
+	}
+	image := e.Renderer.DrawDayCard(layout)
 	name, err := render.SaveJPEG(image, e.ImagesDir, "schedule_"+card.Selected.Format("20060102"))
 	if err != nil {
 		return RenderedCard{}, false, fmt.Errorf("保存课表图片失败: %w", err)
@@ -206,6 +223,7 @@ func (e *Env) RenderDayCard(ctx context.Context, in *Inbound, r *Replier, day, a
 		URL:    e.PublicImageURL(name),
 		Width:  bounds.Dx(),
 		Height: bounds.Dy(),
+		Page:   layout.Page, Pages: layout.Pages,
 	}, true, nil
 }
 
@@ -314,6 +332,11 @@ func (e *Env) SendDayMarkdownWithKeyboard(ctx context.Context, in *Inbound, r *R
 // recording how long the render stage took on the replier.
 // ok is false when the scope has no countable courses.
 func (e *Env) RenderRankCard(ctx context.Context, in *Inbound, r *Replier, period string) (RenderedCard, bool, error) {
+	return e.RenderRankCardPage(ctx, in, r, period, 1)
+}
+
+// RenderRankCardPage renders a bounded page within the documented top-N board.
+func (e *Env) RenderRankCardPage(ctx context.Context, in *Inbound, r *Replier, period string, page int) (RenderedCard, bool, error) {
 	start := time.Now()
 	e.EnsureBotAvatar()
 	members, err := e.ScheduleMembers(ctx, in)
@@ -368,12 +391,11 @@ func (e *Env) RenderRankCard(ctx context.Context, in *Inbound, r *Replier, perio
 		footer += fmt.Sprintf(" · 仅展示前 %d 名", len(shown))
 	}
 	footer = renderFooterText(footer)
-	image := e.Renderer.DayCard(render.DayCardData{
+	layout, err := e.Renderer.LayoutDayCard(render.DayCardData{
 		Title:    "群友上课时长榜",
 		Subtitle: fmt.Sprintf("%s · 共 %d 位成员 · 合计 %s", label, len(rows), schedule.FormatDurationMinutes(total)),
 		Footer:   footer,
 		Rows:     dayRows,
-		Avatars:  e.memberAvatarsForMembers(ctx, members, rowUserIDs(dayRows)),
 		Legend: []render.LegendItem{
 			{Key: "none", Label: "同一时段冲突的课程只计一次"},
 			{Key: "none", Label: "全天日程不计入时长"},
@@ -381,7 +403,15 @@ func (e *Env) RenderRankCard(ctx context.Context, in *Inbound, r *Replier, perio
 		BotAvatar:   e.BotAvatar(),
 		BotName:     e.currentSettings().Nickname,
 		FooterSince: renderStart(in, start),
-	})
+	}, page)
+	if err != nil {
+		return RenderedCard{}, false, schedule.WithErrorKind(schedule.ErrorValidation, err)
+	}
+	layout.Data.Avatars = e.memberAvatarsForMembers(ctx, members, rowUserIDs(layout.Data.Rows))
+	if err := ctx.Err(); err != nil {
+		return RenderedCard{}, false, err
+	}
+	image := e.Renderer.DrawDayCard(layout)
 	name, err := render.SaveJPEG(image, e.ImagesDir, "rank_"+label)
 	if err != nil {
 		return RenderedCard{}, false, fmt.Errorf("保存榜单图片失败: %w", err)
@@ -394,6 +424,7 @@ func (e *Env) RenderRankCard(ctx context.Context, in *Inbound, r *Replier, perio
 		URL:    e.PublicImageURL(name),
 		Width:  bounds.Dx(),
 		Height: bounds.Dy(),
+		Page:   layout.Page, Pages: layout.Pages,
 	}, true, nil
 }
 

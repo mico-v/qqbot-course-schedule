@@ -1,6 +1,7 @@
 package render
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -10,13 +11,17 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 const (
-	botAvatarTTL     = 24 * time.Hour
-	botAvatarTimeout = 3 * time.Second
-	maxAvatarBytes   = 5 << 20
-	botAvatarSize    = 88
+	botAvatarTTL        = 24 * time.Hour
+	botAvatarTimeout    = 3 * time.Second
+	maxAvatarBytes      = 5 << 20
+	botAvatarSize       = 88
+	maxAvatarPixels     = 4 << 20
+	maxCachedAvatarSize = 128
 )
 
 // FetchBotAvatar downloads the bot's own avatar (URL comes from GET /users/@me),
@@ -53,12 +58,44 @@ func FetchImage(ctx context.Context, url, cachePath string, ttl time.Duration) i
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	downloaded, _, err := image.Decode(io.LimitReader(resp.Body, maxAvatarBytes))
+	downloaded, err := decodeAvatar(resp.Body)
 	if err != nil {
 		return nil
 	}
 	writeImageCache(cachePath, downloaded)
 	return downloaded
+}
+
+// decodeAvatar bounds both compressed input and decoded pixels before decoding,
+// then retains only the resolution used by cards rather than full-size photos.
+func decodeAvatar(reader io.Reader) (image.Image, error) {
+	raw, err := io.ReadAll(io.LimitReader(reader, maxAvatarBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxAvatarBytes {
+		return nil, fmt.Errorf("头像文件过大")
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	if config.Width < 1 || config.Height < 1 || config.Width > maxAvatarPixels/config.Height {
+		return nil, fmt.Errorf("头像像素过多")
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	longest := max(config.Width, config.Height)
+	if longest <= maxCachedAvatarSize {
+		return img, nil
+	}
+	width := max(1, config.Width*maxCachedAvatarSize/longest)
+	height := max(1, config.Height*maxCachedAvatarSize/longest)
+	small := image.NewRGBA(image.Rect(0, 0, width, height))
+	xdraw.BiLinear.Scale(small, small.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	return small, nil
 }
 
 func readFreshImage(path string, maxAge time.Duration) image.Image {
@@ -75,7 +112,7 @@ func readImage(path string) image.Image {
 		return nil
 	}
 	defer file.Close()
-	img, _, err := image.Decode(file)
+	img, err := decodeAvatar(file)
 	if err != nil {
 		return nil
 	}

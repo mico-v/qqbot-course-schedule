@@ -213,21 +213,61 @@ func (s *Service) sharedUserMembersContext(
 	for memberID, unionOpenID := range extra {
 		memberID = strings.TrimSpace(memberID)
 		if memberID != "" {
-			memberIDs[memberID] = strings.TrimSpace(unionOpenID)
+			known := strings.TrimSpace(unionOpenID)
+			if _, exists := memberIDs[memberID]; !exists || known != "" {
+				memberIDs[memberID] = known
+			}
 		}
 	}
 
-	result := make(map[string]*Member)
+	result := make(map[string]*Member, len(memberIDs))
+	var groupOverrides map[string]map[string]DayOverride
 	for memberID, unionOpenID := range memberIDs {
-		member, found, err := s.VisibleMemberContext(
-			ctx, displayScopeID, memberID, unionOpenID,
-		)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		local := current[memberID]
+		if local != nil && len(local.Events) > 0 {
+			result[memberID] = local
+			continue
+		}
+		key := GroupMemberKey{GroupOpenID: ref.ID, MemberOpenID: memberID}
+		globalMember, _, found, err := s.global.FindGlobalSchedule(ctx, memberID, unionOpenID, &key)
 		if err != nil {
 			return nil, err
 		}
-		if found && member != nil {
-			result[memberID] = member
+		if !found || globalMember == nil {
+			if local != nil {
+				result[memberID] = local
+			}
+			continue
 		}
+		projected := *globalMember
+		projected.UserID = memberID
+		if local != nil {
+			projected.Name = firstNonEmpty(local.Name, projected.Name)
+			projected.QQ = firstNonEmpty(local.QQ, projected.QQ)
+			projected.DayOverrides = local.DayOverrides
+		} else {
+			projected.DayOverrides = nil
+		}
+		if projected.DayOverrides == nil {
+			if groupOverrides == nil {
+				rows, err := s.overrides.ListGroupDayOverrides(ctx, key.Group())
+				if err != nil {
+					return nil, err
+				}
+				groupOverrides = make(map[string]map[string]DayOverride)
+				for _, row := range rows {
+					if groupOverrides[row.UserID] == nil {
+						groupOverrides[row.UserID] = make(map[string]DayOverride)
+					}
+					groupOverrides[row.UserID][row.Day] = DayOverride{Kind: row.Kind, SourceDay: row.SourceDay}
+				}
+			}
+			projected.DayOverrides = mergeOverrides(groupOverrides[DayOverrideAll], groupOverrides[memberID])
+		}
+		result[memberID] = &projected
 	}
 	return result, nil
 }

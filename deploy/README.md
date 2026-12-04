@@ -78,3 +78,5 @@ systemctl restart qqbot-course-schedule
 - 数据目录：`/opt/qqbot-course-schedule/data`（SQLite、图片缓存，需可写）
 - 备份：`sqlite3 /opt/qqbot-course-schedule/data/course_schedule.sqlite3 ".backup '<目标路径>'"`
 - v6 → v7 首次启动会额外生成 `course_schedule.sqlite3.v6.<timestamp>.bak`
+
+- 图片缓存：启动时和每小时自动分批清理超过 24h 的 JPEG；停机期间不执行清理，下次启动恢复。头像缓存保存有界缩略图，升级不需要迁移课表数据库或新增配置。

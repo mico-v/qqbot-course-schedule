@@ -122,6 +122,7 @@ qqbot-course-schedule/
 │   │   ├── academicyear.go      #   学期（8/1 分界）计算与同季判断
 │   │   ├── timerange.go         #   区间表达式解析
 │   │   ├── daycard.go           #   每日状态行、收纳拆分、区间合并
+│   │   ├── daytimeline.go       #   群成员全天课程数据、日界裁剪
 │   │   ├── rank.go              #   时长榜口径
 │   │   ├── override.go          #   休假/调休目标解析与写入
 │   │   ├── panelstore.go        #   面板状态 DTO 与存储接口
@@ -130,7 +131,10 @@ qqbot-course-schedule/
 │   ├── render/
 │   │   ├── font.go              #   内嵌字体、字素簇、单色 emoji 回退、富文本测量
 │   │   ├── card.go              #   日卡/榜单共用卡片（含图例、键盘无关）
-│   │   ├── avatar.go            #   机器人头像缓存 + 成员首字底色
+│   │   ├── avatar.go            #   有界头像解码与磁盘缓存
+│   │   ├── card_layout.go       #   日卡/榜单高度分页
+│   │   ├── timeline_layout.go   #   时间线分轨、续行与分页
+│   │   ├── timeline.go          #   全天时间线绘制
 │   │   └── output.go            #   JPEG 输出、TTL 清理
 │   └── server/
 │       ├── admin.go             #   /admin 页面 + /api/*（会话校验）
@@ -337,7 +341,7 @@ _, err = adminService.SavePageSchedule(ctx, admin.SavePageCommand{
 
 ### 6.4 按钮与互动回调
 
-> 课表卡片默认携带日期切换按钮（前一天 / 今天 / 后一天），交互注册见 6.7。
+> 指定日期的课表、时间线及多页图片携带上一天 / 下一天或翻页按钮；普通 `/课表` 单页维持原行为。按钮需平台权限和 `Buttons` 开关，旧日期回调保持兼容，交互注册见 6.7。
 
 ```go
 kb := buttons.NewKeyboard()
@@ -488,17 +492,21 @@ created, updated, err := bot.SyncPanels(ctx, env, handler)
 
 | 项 | 规则 |
 | --- | --- |
-| 入口 | `render.DayCard(rows, opts)` / `render.RankCard(rows, opts)`，纯函数无副作用 |
+| 入口 | `Renderer.DayCard` / `DayCardPage`（日卡和榜单）、`TimelineCard`（时间线）；绘图不执行 I/O |
 | 字体 | `assets/fonts/NotoSansCJKsc-{Regular,Bold}.otf`；emoji 仅单色回退，不做彩色 |
 | 文本测量 | 必须使用 `render.Measure/WrapFit`，禁止直接 `font.MeasureString` 处理混排 |
 | emoji | **已定：不做彩色 emoji**；按字素簇（`uniseg`）拆分，CJK 缺字形时回退单色 emoji 字体或占位 |
-| 头像 | 机器人：`GET /users/@me` 的 `avatar`；启动时**同步读磁盘缓存**（保证首张卡片就有头像）+ 后台刷新，失败后由渲染路径 `EnsureBotAvatar` 每 5 分钟节流重试。`circleImage` 必须先按 cover 缩放再裁圆（直接 `DrawImage` 只会显示大图中心一块）。成员：官方无头像接口（OpenID，成员信息接口为内邀且无 avatar 字段），因此采用**自愿绑定 QQ 号**（`/绑定QQ` 或 WebUI）→ `q1.qlogo.cn` 公开接口取头像；`Env.MemberAvatars` 并发预取（≤6 并发）、内存 24h / 失败 10min、磁盘 `data/avatars/qq/<qq>.png`，失败或未绑定回退昵称首字 + 稳定底色（openid 哈希）。QQ 号是自报数据，不做真实性校验 |
-| 输出 | JPEG quality 80、4:2:0、optimize；写入 `data/images`；>24h 清理 |
-| 性能 | 合并连续同字体绘制；单张卡片目标 <300ms（不含上传） |
-| 可测试性 | 布局计算与绘制分离：`layout.go` 输出纯数据结构，`draw.go` 只负责画 |
-| 预览 | `go run ./cmd/cardpreview -o /tmp/card.jpg` 生成样例卡片；`-avatar path.png` 可带上真实头像，改版式时先看预览 |
+| 头像 | 机器人：`GET /users/@me` 的 `avatar`；启动时**同步读磁盘缓存**（保证首张卡片就有头像）+ 后台刷新，失败后由渲染路径 `EnsureBotAvatar` 每 5 分钟节流重试。`circleImage` 必须先按 cover 缩放再裁圆（直接 `DrawImage` 只会显示大图中心一块）。成员：官方无头像接口（OpenID，成员信息接口为内邀且无 avatar 字段），因此采用**自愿绑定 QQ 号**（`/绑定QQ` 或 WebUI）→ `q1.qlogo.cn` 公开接口取头像；`Env.MemberAvatars` 在 250ms 总网络预算内预取（进程级≤6 并发、相同 QQ 合并）、内存缓存最多 1024 项（成功 24h / 失败 10min，取消不负缓存），过期头像可降级显示；磁盘 `data/avatars/qq/<qq>.png`，头像解码前校验 5MiB 压缩体积与 4M 像素上限，新下载仅写入最长边 128px 的缩略图，旧缓存读取时同样缩放；失败或未绑定回退昵称首字 + 稳定底色（openid 哈希）。QQ 号是自报数据，不做真实性校验 |
+| 输出 | Go 标准库 JPEG quality 80；写入 `data/images`；启动及每小时分批清理 >24h 图片，保存路径不扫描目录 |
+| 性能 | 合并连续同字体绘制；单次布局/绘制内缓存字素字体选择、宽度与 emoji face，不跨请求共享可变 face；课程块文字在小图层内裁剪，避免反复分配整张图的 mask。单页目标 <300ms（不含头像网络和上传），用 20 人 benchmark 验证 |
+| 可测试性 | `card_layout.go` / `timeline_layout.go` 输出单页布局，`card.go` / `timeline.go` 负责绘制；画布高度不超过 2400px，布局测试覆盖分页完整性 |
+| 预览 | `go run ./cmd/cardpreview -o /tmp/card.jpg` 生成样例卡片；`-avatar path.png` 可带上真实头像；`-timeline` 预览时间线，`-members 40 -page 2` 验证分页，改版式时先看预览 |
 
 ---
+
+### 9.1 全天时间线命令
+
+`/时间课表 [日期/时间] [第N页]` 始终输出图片；`/课表` 原发送形式不变，仅图片增加可选页码；`/上课时长榜 [范围] [第N页]` 在原前 20 名范围内同样分页。页码先解析，日期继续调用 `ParseDayQuery`，不得另写日期解析器。导航回调携带视图、日期、查看时刻及页码，旧 `day:YYYY-MM-DD[@HH:MM]` 保持兼容。成员按名称/OpenID 稳定排序，所有课程先应用覆盖、再按 `[00:00,次日00:00)` 裁剪，全天事件单独显示；重叠分轨，极端密度用成员续行。
 
 ## 10. 领域逻辑规范
 
@@ -551,7 +559,7 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 | 存储 | 临时目录；必须覆盖 revision=0 创建、revision=N 更新、CAS 冲突与取消 |
 | HTTP | `httptest` 假官方服务器；覆盖 Token 刷新、重试、409、频控 |
 | Webhook | 构造真实签名；覆盖验签失败、Op=13、重复 id |
-| 渲染 | 尺寸断言 + 像素抽样；性能守卫用例（20 人卡片） |
+| 渲染 | 尺寸断言 + 像素抽样，覆盖 40 人分页与 120 个重叠课程续行；20 人基准：`go test ./internal/render -run '^$' -bench 'Benchmark.*20Members' -benchmem`；完整门禁含时间线第 2 页 smoke test |
 | 迁移 | v6 fixture → v7、幂等、坏数据中止、跨群同 `member_openid` 不合并 |
 | 身份 | 群模式无 union、union 后补、显示名变化、两群同值 |
 | 回归 | 修复线上行为时先补最小失败用例，再修实现 |
@@ -629,7 +637,7 @@ bot.example.com {
 - 回调必须 HTTPS 且端口合规；证书自动续期。
 - 图床 `public_base_url` 指向反代下的 `/images/`，图片只读、不可枚举（随机文件名）。
 - 备份：每日 `sqlite3 data/course_schedule.sqlite3 ".backup 'backup/xxx.db'"`；备份前无需停服。
-- 清理：`data/images` 24h TTL 由进程内定时任务清理；`data/avatars` 仅缓存机器人自身头像（24h TTL）。
+- 清理：`data/images` 24h TTL 在启动时和每小时由可取消 worker 分批清理；`data/avatars` 缓存机器人与自愿绑定 QQ 的成员头像。
 - 升级：替换二进制 + `systemctl restart`；schema 迁移在启动时自动执行。
 
 ---

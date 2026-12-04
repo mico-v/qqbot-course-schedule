@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/mico-v/qqbot-course-schedule/internal/bot"
+	"github.com/mico-v/qqbot-course-schedule/internal/render"
 )
 
 func (a *App) startWorkers(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancelWorker = cancel
-	a.workers.Add(2)
+	a.workers.Add(3)
 
 	go func() {
 		defer a.workers.Done()
@@ -28,5 +29,21 @@ func (a *App) startWorkers(parent context.Context) error {
 		}
 		slog.Info("指令面板同步完成", "created", created, "updated", updated)
 	}()
+	go func() {
+		defer a.workers.Done()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if err := render.PruneImages(ctx, a.env.ImagesDir, time.Now()); err != nil && ctx.Err() == nil {
+				slog.Warn("image cleanup failed", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
 	return nil
 }

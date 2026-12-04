@@ -1,11 +1,13 @@
 package render
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +23,7 @@ func SaveJPEG(img image.Image, dir, baseName string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("创建图片目录失败: %w", err)
 	}
-	pruneOldFiles(dir, ImageTTL)
-	name := fmt.Sprintf("%s_%s.jpg", sanitizeName(baseName), randomHex(4))
+	name := fmt.Sprintf("%s_%s.jpg", sanitizeName(baseName), randomHex(16))
 	path := filepath.Join(dir, name)
 	file, err := os.Create(path)
 	if err != nil {
@@ -34,25 +35,56 @@ func SaveJPEG(img image.Image, dir, baseName string) (string, error) {
 		os.Remove(path)
 		return "", fmt.Errorf("编码 JPEG 失败: %w", err)
 	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return "", fmt.Errorf("关闭图片失败: %w", err)
+	}
 	return name, nil
 }
 
-func pruneOldFiles(dir string, maxAge time.Duration) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
+const imagePruneBatch = 128
+
+// PruneImages removes expired JPEG files in bounded, cancellable directory batches.
+// Missing directories are normal before the first card is generated.
+func PruneImages(ctx context.Context, dir string, now time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	now := time.Now()
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+	directory, err := os.Open(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("打开图片目录失败: %w", err)
+	}
+	defer directory.Close()
+	for {
+		entries, readErr := directory.ReadDir(imagePruneBatch)
+		if readErr != nil && readErr != io.EOF {
+			return fmt.Errorf("读取图片目录失败: %w", readErr)
 		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || strings.ToLower(filepath.Ext(entry.Name())) != ".jpg" {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return fmt.Errorf("读取图片信息失败: %w", err)
+			}
+			if now.Sub(info.ModTime()) > ImageTTL {
+				if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+					return fmt.Errorf("清理图片失败: %w", err)
+				}
+			}
 		}
-		if now.Sub(info.ModTime()) > maxAge {
-			os.Remove(filepath.Join(dir, entry.Name()))
+		if readErr == io.EOF {
+			return nil
 		}
 	}
 }

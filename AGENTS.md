@@ -10,7 +10,7 @@
 ## Project Structure
 
 - `cmd/bot/` — process entrypoint.
-- `cmd/cardpreview/` — local card preview.
+- `cmd/cardpreview/` — local day/rank/timeline card preview.
 - `internal/app/` — composition, routes, workers, lifecycle.
 - `internal/schedule/` — domain, use cases, ports, identity.
 - `internal/admin/` — admin/public-editor/transfer application layer.
@@ -78,7 +78,7 @@ If dependency downloads fail, set `GOPROXY=https://goproxy.cn,direct`.
 - Black-box tests belong under `tests/`.
 - Source-directory tests must end in `_whitebox_test.go` and genuinely need unexported state.
 - Use `httptest` for HTTP/QQ API and temporary directories for SQLite.
-- Rendering tests use size and pixel assertions.
+- Rendering tests use size and pixel assertions; cover bounded canvases, overlap lanes, and pagination completeness.
 - Migration tests must cover v6 → v7, rollback on bad input, and cross-group isolation.
 
 ## Code Style

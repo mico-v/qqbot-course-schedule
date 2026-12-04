@@ -70,13 +70,8 @@ func ClippedOccurrences(occurrences []Occurrence, startBound, endBound time.Time
 		if !end.After(start) {
 			continue
 		}
-		clipped = append(clipped, Occurrence{
-			Event:       occurrence.Event,
-			Start:       start,
-			End:         end,
-			SourceIndex: occurrence.SourceIndex,
-			ShiftedFrom: occurrence.ShiftedFrom,
-		})
+		occurrence.Start, occurrence.End = start, end
+		clipped = append(clipped, occurrence)
 	}
 	return clipped
 }

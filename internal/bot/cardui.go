@@ -1,6 +1,8 @@
 package bot
 
 import (
+	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/mico-v/qqbot-course-schedule/internal/qqapi"
@@ -59,4 +61,45 @@ func callbackButton(id, label, data, userOpenID string) qqapi.KeyboardButton {
 			UnsupportTips: "当前版本不支持按钮，请直接发送指令",
 		},
 	}
+}
+
+// cardPageKeyboard keeps the selected view and reference time while navigating.
+func cardPageKeyboard(view, selected string, at time.Time, userOpenID string, page, pages int) *qqapi.Keyboard {
+	keyboard := dayNavigationKeyboard(selected, at, userOpenID)
+	for i := range keyboard.Content.Rows[0].Buttons {
+		button := &keyboard.Content.Rows[0].Buttons[i]
+		button.Action.Data = view + button.Action.Data[len("day"):]
+	}
+	if pages <= 1 {
+		return keyboard
+	}
+	suffix := ""
+	if !at.IsZero() {
+		suffix = "@" + at.In(schedule.LocalTZ).Format("15:04")
+	}
+	var buttons []qqapi.KeyboardButton
+	if page > 1 {
+		buttons = append(buttons, callbackButton("page-prev", "上一页", fmt.Sprintf("%s:%s%s#%d", view, selected, suffix, page-1), userOpenID))
+	}
+	if page < pages {
+		buttons = append(buttons, callbackButton("page-next", "下一页", fmt.Sprintf("%s:%s%s#%d", view, selected, suffix, page+1), userOpenID))
+	}
+	keyboard.Content.Rows = append(keyboard.Content.Rows, qqapi.KeyboardRow{Buttons: buttons})
+	return keyboard
+}
+
+func rankPageKeyboard(userOpenID, period string, page, pages int) *qqapi.Keyboard {
+	keyboard := cardKeyboardForRank(userOpenID)
+	if pages <= 1 {
+		return keyboard
+	}
+	var buttons []qqapi.KeyboardButton
+	if page > 1 {
+		buttons = append(buttons, callbackButton("rank-page-prev", "上一页", fmt.Sprintf("rankpage:%s#%d", url.QueryEscape(period), page-1), userOpenID))
+	}
+	if page < pages {
+		buttons = append(buttons, callbackButton("rank-page-next", "下一页", fmt.Sprintf("rankpage:%s#%d", url.QueryEscape(period), page+1), userOpenID))
+	}
+	keyboard.Content.Rows = append(keyboard.Content.Rows, qqapi.KeyboardRow{Buttons: buttons})
+	return keyboard
 }

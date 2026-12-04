@@ -23,10 +23,11 @@
 
 | 类别 | 功能 |
 | --- | --- |
-| 课表 | `/课表 [日期/时间]`，纯 Go 图片卡片 |
+| 课表 | `/课表 [日期/时间] [第N页]`，图片卡片或 Markdown |
+| 时间线 | `/时间课表 [日期/时间] [第N页]`，每人一行的全天时间轴 |
 | ICS | 群内 `.ics` 自动导入，管理台批量/单人导入导出 |
 | WakeUp | `/wakeup`、分享链接/口令/文案导入 |
-| 榜单 | `/上课时长榜` 及别名，群内隔离 |
+| 榜单 | `/上课时长榜 [范围] [第N页]` 及别名，群内隔离 |
 | 标记 | `/休假`、`/调休`、`/销假`、`/假期` |
 | 编辑 | WebUI、revision CAS、成员课表删除确认、公开 token 编辑页 |
 | 成员 | 群内昵称、可选 QQ 头像绑定、seen/roster |
@@ -68,7 +69,7 @@ COVERAGE_STAGE=p2 bash scripts/test-all.sh
 RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 ```
 
-当前 Go 总覆盖率 75.1%，CI 强制 75% 下限。后续覆盖率阶梯记录在
+当前 Go 总覆盖率 77.0%，CI 强制 75% 下限。后续覆盖率阶梯记录在
 [ARCHITECTURE.md](ARCHITECTURE.md#83-必须通过的检查)。
 
 ## 部署
@@ -83,6 +84,15 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 ![课表卡片预览](assets/preview/card-preview.jpg)
 
 ![上课时长榜预览](assets/preview/rank-preview.jpg)
+
+## 全天时间线
+
+- `/时间课表`：今天的全天时间线，每位成员一个区域，显示全部课程。
+- `/时间课表 明天`、`/时间课表 12-04 14:00 第2页`：指定日期、查看时刻或页码。
+- 时间线始终输出图片；原 `/课表` 维持已有图片/Markdown 设置，图片支持 `第N页`。大群按高度分页，有按钮时可翻日/翻页，无按钮时发送文字页码。
+- 本地预览：`go run ./cmd/cardpreview -timeline -members 40 -page 2 -o /tmp/timeline.jpg`。
+
+![全天时间线预览](assets/preview/timeline-preview.jpg)
 
 ## 许可证
 

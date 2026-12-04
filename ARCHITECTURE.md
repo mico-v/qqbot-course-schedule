@@ -1,6 +1,6 @@
 # qqbot-course-schedule 架构
 
-> 状态：当前实现基线。最后核对：2026-10-27，提交 `6ef3f04`。
+> 状态：当前实现基线。最后核对：2026-12-04。
 > 本文只描述现在有效的架构、契约和验收方式。已完成的迁移过程见
 > [REFACTOR-GUIDE.md](REFACTOR-GUIDE.md)，功能规格见 [PLAN.md](PLAN.md)。
 > 变更和交付规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -169,7 +169,7 @@ docs/                        QQ 官方文档快照
 | `repository_helpers.go` | 群坐标到仓储调用的显式转换 |
 | `ics.go` / `occurrence.go` | iCalendar、RRULE/RDATE/EXDATE、发生时间 |
 | `dayquery.go` / `dayoff.go` / `timerange.go` | 日期、时间、范围解析 |
-| `daycard.go` / `rank.go` / `override.go` | 日卡、榜单、休假调休 |
+| `daycard.go` / `daytimeline.go` / `rank.go` / `override.go` | 日卡、全天时间线、榜单、休假调休 |
 | `settings.go` / `stats.go` / `editlink.go` | 设置、统计、公开编辑 token |
 
 ### 4.2 `store`
@@ -208,6 +208,15 @@ docs/                        QQ 官方文档快照
 
 `env.go` 只保留依赖容器和媒体发送；`group_context.go` 负责群成员上下文与 roster。
 命令注册、回复、卡片、附件、token 和面板分别放在独立文件。
+
+### 4.5 图片布局与查询优化
+
+- `schedule/daytimeline.go` 使用 `GroupKey` / `GroupMemberKey`，输出完整的当天课程数据，不持有像素、字体或颜色。
+- `render/card_layout.go` 与 `render/timeline_layout.go` 先计算行高、冲突轨道和页界；绘制只分配单页画布（高度上限 2400px），不截断成员或课程。
+- `bot/timeline.go` 编排独立 `/时间课表`；原日卡与榜单保留已有发送链路。分页回调是无状态参数，不保存新的身份键或课表副本。
+- 全局成员查询复用一次批量读取的当前群课表及成员属性，仅对缺少事件的成员执行全局 resolver；缺少本地课表时所需的当前群标记最多额外加载一次。
+- 成员头像使用请求级总预算、进程级并发限制及同 QQ 下载合并；取消/超时不写入失败负缓存，内存缓存有容量上限。
+- 图片 TTL 清理由 `app` 管理的可取消 worker 执行，不在 JPEG 保存路径扫描目录。
 
 ## 5. 端口与错误契约
 
@@ -393,15 +402,15 @@ ZIP、manifest、ICS 和 backup 工作流在 `internal/admin/transfer.go`。
 
 | 包 | 覆盖率 |
 | --- | ---: |
-| Go 总计 | 75.1% |
+| Go 总计 | 77.0% |
 | `internal/admin` | 75.7% |
-| `internal/bot` | 68.9% |
+| `internal/bot` | 73.0% |
 | `internal/config` | 94.3% |
 | `internal/qqapi` | 70.1% |
-| `internal/render` | 79.8% |
-| `internal/schedule` | 78.4% |
+| `internal/render` | 88.9% |
+| `internal/schedule` | 79.0% |
 | `internal/server` | 77.6% |
-| `internal/store` | 66.7% |
+| `internal/store` | 66.8% |
 | `internal/timing` | 100.0% |
 | `internal/wakeup` | 91.3% |
 | `internal/webhook` | 74.6% |
@@ -432,7 +441,7 @@ Go job：
 - `go test -race -shuffle=on -count=1`
 - 总覆盖率和包级门槛
 - `CGO_ENABLED=0 go build`
-- `cmd/cardpreview` smoke test
+- `cmd/cardpreview` 日卡与 40 人时间线第 2 页 smoke test
 
 Web job：
 

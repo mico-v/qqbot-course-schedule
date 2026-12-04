@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"image"
@@ -21,7 +22,14 @@ func main() {
 	avatarPath := flag.String("avatar", "", "optional avatar image to draw in the card header")
 	memberAvatarPath := flag.String("member-avatar", "", "optional avatar image to use for every member row")
 	botName := flag.String("name", "", "optional bot nickname drawn next to the header avatar")
+	timelineMode := flag.Bool("timeline", false, "render a full-day timeline")
+	page := flag.Int("page", 1, "requested page")
+	memberCount := flag.Int("members", 0, "sample member count (0 keeps the default)")
 	flag.Parse()
+	if *page < 1 || *memberCount < 0 || *memberCount > 1000 || (*rankMode && *timelineMode) {
+		fmt.Fprintln(os.Stderr, "参数无效：页码须为正整数，成员数为 0—1000，榜单和时间线不能同时指定")
+		os.Exit(1)
+	}
 
 	loadImage := func(path, label string) image.Image {
 		if path == "" {
@@ -86,7 +94,7 @@ func main() {
 	// Mirror Env.RenderDayCard: the timing placeholder is resolved by the
 	// renderer at draw time, so the preview shows the same footer production does.
 	previewSince := time.Now()
-	var image = renderer.DayCard(render.DayCardData{
+	dayData := render.DayCardData{
 		Title:         "课程表 · 2026-09-17 周四",
 		Footer:        schedule.ScheduleFooter(time.Now(), time.Now()) + " · " + render.FooterTimingPlaceholder,
 		FoldedTitle:   "今天已经没有课的群友",
@@ -97,9 +105,9 @@ func main() {
 		BotName:       *botName,
 		Avatars:       memberAvatars,
 		FooterSince:   previewSince,
-	})
+	}
 	if *rankMode {
-		image = renderer.DayCard(render.DayCardData{
+		dayData = render.DayCardData{
 			Title:    "群友上课时长榜",
 			Subtitle: "2026-09-14..2026-09-20 · 共 4 位成员 · 合计 14小时30分钟",
 			Footer:   "重复课程按 RRULE 展开 · 时间以本地时区为准 · 仅展示前 20 名 · " + render.FooterTimingPlaceholder,
@@ -115,18 +123,88 @@ func main() {
 			},
 			BotName:     *botName,
 			FooterSince: previewSince,
-		})
+		}
 	}
-
+	if *memberCount > 0 && !*timelineMode {
+		examples := dayData.Rows
+		dayData.Rows = nil
+		dayData.Folded = nil
+		for i := 0; i < *memberCount; i++ {
+			row := examples[i%len(examples)]
+			row.UserID = fmt.Sprintf("PREVIEW-%04d", i)
+			row.Name = fmt.Sprintf("%s %02d", row.Name, i+1)
+			dayData.Rows = append(dayData.Rows, row)
+			if memberAvatar != nil {
+				memberAvatars[row.UserID] = memberAvatar
+			}
+		}
+	}
+	var img image.Image
+	var info render.PageInfo
+	if *timelineMode {
+		count := *memberCount
+		if count == 0 {
+			count = 6
+		}
+		timeline, timelineErr := sampleTimeline(count)
+		if timelineErr != nil {
+			fmt.Fprintln(os.Stderr, timelineErr)
+			os.Exit(1)
+		}
+		if memberAvatar != nil {
+			for _, row := range timeline.Members {
+				memberAvatars[row.Key.MemberOpenID] = memberAvatar
+			}
+		}
+		img, info, err = renderer.TimelineCard(render.TimelineCardData{Timeline: timeline, Avatars: memberAvatars, BotAvatar: avatar, BotName: *botName, FooterSince: previewSince}, *page)
+	} else {
+		dayData.Avatars = memberAvatars
+		img, info, err = renderer.DayCardPage(dayData, *page)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "布局失败:", err)
+		os.Exit(1)
+	}
 	file, err := os.Create(*output)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "创建文件失败:", err)
 		os.Exit(1)
 	}
 	defer file.Close()
-	if err := jpeg.Encode(file, image, &jpeg.Options{Quality: 90}); err != nil {
+	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: 90}); err != nil {
 		fmt.Fprintln(os.Stderr, "编码失败:", err)
 		os.Exit(1)
 	}
-	fmt.Println("已生成", *output)
+	fmt.Printf("已生成 %s（%dx%d，第 %d/%d 页）\n", *output, img.Bounds().Dx(), img.Bounds().Dy(), info.Page, info.Pages)
+}
+
+func sampleTimeline(count int) (*schedule.DayTimeline, error) {
+	day := time.Date(2026, 12, 4, 0, 0, 0, 0, schedule.LocalTZ)
+	members := make(map[string]*schedule.Member, count)
+	names := []string{"小明", "小红", "小刚", "小李", "小王", "小张"}
+	for i := 0; i < count; i++ {
+		member := &schedule.Member{Name: fmt.Sprintf("%s %02d", names[i%len(names)], i+1)}
+		add := func(name string, start, end time.Time, location string) {
+			member.Events = append(member.Events, schedule.Event{"SUMMARY": name, "DTSTART": start.Format("20060102T150405"), "DTEND": end.Format("20060102T150405"), "LOCATION": location})
+		}
+		if i%6 != 3 && i%6 != 4 {
+			add("高等数学", day.Add(8*time.Hour+time.Duration(i%3)*30*time.Minute), day.Add(10*time.Hour), "教一 101")
+			add("大学物理", day.Add(14*time.Hour), day.Add(15*time.Hour+40*time.Minute), "理科楼 203")
+			add("程序设计实验", day.Add(18*time.Hour+30*time.Minute), day.Add(20*time.Hour+30*time.Minute), "实验中心 302")
+			if i%6 == 0 {
+				add("冲突课程 · 数据结构", day.Add(9*time.Hour), day.Add(11*time.Hour), "教二 405")
+			}
+			if i%6 == 1 {
+				add("跨天晚课", day.Add(-time.Hour), day.Add(time.Hour), "线上")
+			}
+			if i%6 == 2 {
+				member.Events = append(member.Events, schedule.Event{"SUMMARY": "校园活动", "DTSTART": day.Format("20060102"), "DTEND": day.AddDate(0, 0, 1).Format("20060102")})
+			}
+		}
+		if i%6 == 4 {
+			member.DayOverrides = map[string]schedule.DayOverride{day.Format("2006-01-02"): {Kind: schedule.DayOverrideHoliday}}
+		}
+		members[fmt.Sprintf("PREVIEW-%04d", i)] = member
+	}
+	return schedule.BuildDayTimeline(context.Background(), schedule.GroupKey{GroupOpenID: "PREVIEW"}, members, day, day.Add(9*time.Hour+30*time.Minute), time.Time{})
 }

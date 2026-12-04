@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/mico-v/qqbot-course-schedule/internal/schedule"
 )
@@ -209,35 +208,35 @@ func (h *Handler) HandleCallback(ctx context.Context, cb *Callback) {
 		return
 	}
 	switch action {
-	case "day":
-		dayText, clockText, _ := strings.Cut(param, "@")
-		day, err := time.ParseInLocation("2006-01-02", dayText, schedule.LocalTZ)
-		if err != nil {
+	case "day", "timeline":
+		day, at, page, ok := parseCardCallback(param)
+		if !ok {
 			return
 		}
-		at := time.Time{}
-		if clockText != "" {
-			clock, clockErr := time.ParseInLocation("15:04", clockText, schedule.LocalTZ)
-			if clockErr != nil {
-				return
-			}
-			at = day.Add(time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute)
+		var err error
+		if action == "timeline" {
+			err = sendTimelineView(ctx, h.env, in, r, day, at, page)
+		} else {
+			err = sendDayViewPage(ctx, h.env, in, r, day, at, true, true, page)
 		}
-		if err := sendDayView(ctx, h.env, in, r, day, at, true, true); err != nil {
-			slog.Error("按钮课表发送失败", "err", err)
+		if err != nil {
+			slog.Error("card callback failed", "view", action, "err", err)
 		}
 	case "rank":
 		period := map[string]string{"thisweek": "本周", "lastweek": "上周", "thismonth": "本月"}[param]
 		if period == "" {
 			return
 		}
-		card, found, err := h.env.RenderRankCard(ctx, in, r, period)
-		if err != nil || !found {
-			_ = r.Reply(ctx, "当前会话还没有可统计的课程。")
+		if err := sendRankView(ctx, h.env, in, r, period, 1); err != nil {
+			slog.Error("rank callback failed", "err", err)
+		}
+	case "rankpage":
+		period, page, ok := parseRankPageCallback(param)
+		if !ok {
 			return
 		}
-		if err := h.env.SendCard(ctx, in, r, card, cardKeyboardForRank(cb.UserOpenID)); err != nil {
-			slog.Error("按钮榜单发送失败", "err", err)
+		if err := sendRankView(ctx, h.env, in, r, period, page); err != nil {
+			slog.Error("rank page callback failed", "err", err)
 		}
 	}
 }

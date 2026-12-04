@@ -1,11 +1,15 @@
 package render
 
 import (
+	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +90,41 @@ func TestLoadCachedBotAvatar(t *testing.T) {
 	}
 	if avatar.Bounds().Dx() != botAvatarSize || avatar.Bounds().Dy() != botAvatarSize {
 		t.Fatalf("size = %v, want %d", avatar.Bounds(), botAvatarSize)
+	}
+}
+
+func TestAvatarDecodeNormalizesLargeAndThinImages(t *testing.T) {
+	for _, size := range []image.Point{{640, 320}, {640, 1}, {1, 640}, {10, 10}} {
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, size.X, size.Y))); err != nil {
+			t.Fatal(err)
+		}
+		got, err := decodeAvatar(&encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Bounds().Dx() > maxCachedAvatarSize || got.Bounds().Dy() > maxCachedAvatarSize || got.Bounds().Empty() {
+			t.Fatalf("normalized=%v", got.Bounds())
+		}
+	}
+}
+
+func TestAvatarDecodeRejectsOversizedFilesAndPixelHeaders(t *testing.T) {
+	if _, err := decodeAvatar(bytes.NewReader(make([]byte, maxAvatarBytes+1))); err == nil {
+		t.Fatal("accepted oversized body")
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	raw := encoded.Bytes()
+	binary.BigEndian.PutUint32(raw[16:20], 8192)
+	binary.BigEndian.PutUint32(raw[20:24], 8192)
+	binary.BigEndian.PutUint32(raw[29:33], crc32.ChecksumIEEE(raw[12:29]))
+	if _, err := decodeAvatar(bytes.NewReader(raw)); err == nil {
+		t.Fatal("accepted oversized decoded dimensions")
+	}
+	if _, err := decodeAvatar(strings.NewReader("not an image")); err == nil {
+		t.Fatal("accepted corrupt image")
 	}
 }

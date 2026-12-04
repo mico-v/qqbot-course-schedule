@@ -60,14 +60,23 @@ type cachedFace struct {
 	font *sfnt.Font
 }
 
+type clusterKey struct {
+	text string
+	size int
+	bold bool
+}
+
 type faceCache struct {
-	fonts *FontSet
-	faces map[faceKey]cachedFace
-	buf   sfnt.Buffer
+	fonts      *FontSet
+	faces      map[faceKey]cachedFace
+	buf        sfnt.Buffer
+	emojiFaces map[int]cachedFace
+	choices    map[clusterKey]cachedFace
+	widths     map[clusterKey]float64
 }
 
 func newFaceCache(fonts *FontSet) *faceCache {
-	return &faceCache{fonts: fonts, faces: make(map[faceKey]cachedFace)}
+	return &faceCache{fonts: fonts, faces: make(map[faceKey]cachedFace), emojiFaces: make(map[int]cachedFace), choices: make(map[clusterKey]cachedFace), widths: make(map[clusterKey]float64)}
 }
 
 func (fc *faceCache) get(size int, bold bool) cachedFace {
@@ -122,6 +131,16 @@ func isEmojiRune(r rune) bool {
 // faceForCluster picks the CJK face when it covers the cluster, otherwise the
 // monochrome emoji face, and falls back to CJK so text never disappears.
 func (fc *faceCache) faceForCluster(cluster string, size int, bold bool) cachedFace {
+	key := clusterKey{cluster, size, bold}
+	if cached, ok := fc.choices[key]; ok {
+		return cached
+	}
+	cached := fc.chooseFaceForCluster(cluster, size, bold)
+	fc.choices[key] = cached
+	return cached
+}
+
+func (fc *faceCache) chooseFaceForCluster(cluster string, size int, bold bool) cachedFace {
 	candidate := fc.get(size, bold)
 	missing := false
 	for _, r := range cluster {
@@ -136,7 +155,11 @@ func (fc *faceCache) faceForCluster(cluster string, size int, bold bool) cachedF
 	if !missing {
 		return candidate
 	}
-	emojiCandidate := cachedFace{face: mustFace(fc.fonts.emoji, size), font: fc.fonts.emoji}
+	emojiCandidate, exists := fc.emojiFaces[size]
+	if !exists {
+		emojiCandidate = cachedFace{face: mustFace(fc.fonts.emoji, size), font: fc.fonts.emoji}
+		fc.emojiFaces[size] = emojiCandidate
+	}
 	covered := true
 	for _, r := range cluster {
 		if r == 0xFE0F || r == 0x200D {
@@ -193,8 +216,14 @@ func (fc *faceCache) measureText(text string, size int, bold bool) float64 {
 }
 
 func (fc *faceCache) clusterWidth(cluster string, size int, bold bool) float64 {
+	key := clusterKey{cluster, size, bold}
+	if width, ok := fc.widths[key]; ok {
+		return width
+	}
 	cached := fc.faceForCluster(cluster, size, bold)
-	return float64(font.MeasureString(cached.face, cluster)) / 64
+	width := float64(font.MeasureString(cached.face, cluster)) / 64
+	fc.widths[key] = width
+	return width
 }
 
 // fitText truncates text with an ellipsis so it fits maxWidth.

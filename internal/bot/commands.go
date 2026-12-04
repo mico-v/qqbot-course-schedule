@@ -38,6 +38,12 @@ func NewDefaultHandler(env *Env) *Handler {
 		Handle:      h.handleScheduleCommand,
 	})
 	h.Register(&Command{
+		Prefix:      "/时间课表",
+		Description: "全天时间线课表（日期/时间、第N页）",
+		Ready:       true,
+		Handle:      h.handleTimelineCommand,
+	})
+	h.Register(&Command{
 		Prefix:      "/wakeup",
 		Description: "通过 WakeUp 分享链接或口令导入课表",
 		Ready:       true,
@@ -138,14 +144,18 @@ func (h *Handler) handleScheduleCommand(ctx context.Context, in *Inbound, r *Rep
 	if h.env == nil {
 		return r.Reply(ctx, "课表功能未初始化。")
 	}
-	query, message := schedule.ParseDayQuery(in.Args, h.env.now())
+	args, page, err := parseCardPageArgs(in.Args)
+	if err != nil {
+		return r.Reply(ctx, err.Error())
+	}
+	query, message := schedule.ParseDayQuery(args, h.env.now())
 	if message != "" {
 		return r.Reply(ctx, message)
 	}
 	if query == nil {
-		return sendDayView(ctx, h.env, in, r, h.env.now(), time.Time{}, false, false)
+		return sendDayViewPage(ctx, h.env, in, r, h.env.now(), time.Time{}, false, false, page)
 	}
-	return sendDayView(ctx, h.env, in, r, query.Day, query.At, true, true)
+	return sendDayViewPage(ctx, h.env, in, r, query.Day, query.At, true, true, page)
 }
 
 func (h *Handler) handleImportCommand(ctx context.Context, in *Inbound, r *Replier) error {
@@ -177,14 +187,11 @@ func (h *Handler) handleRankCommand(ctx context.Context, in *Inbound, r *Replier
 	if h.env == nil {
 		return r.Reply(ctx, "课表功能未初始化。")
 	}
-	card, ok, err := h.env.RenderRankCard(ctx, in, r, in.Args)
+	period, page, err := parseCardPageArgs(in.Args)
 	if err != nil {
 		return r.Reply(ctx, err.Error())
 	}
-	if !ok {
-		return r.Reply(ctx, "当前会话还没有可统计的课程。")
-	}
-	return h.env.SendCard(ctx, in, r, card, cardKeyboardForRank(in.UserOpenID))
+	return sendRankView(ctx, h.env, in, r, period, page)
 }
 
 func (h *Handler) handleOverrideSet(ctx context.Context, in *Inbound, r *Replier, kind string) error {
@@ -395,6 +402,10 @@ func (h *Handler) handleSyncPanelCommand(ctx context.Context, in *Inbound, r *Re
 // withButtons attaches the previous/next day navigation buttons. at, when
 // non-zero, pins the reference instant used for statuses and countdowns.
 func sendDayView(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at time.Time, withCaption, withButtons bool) error {
+	return sendDayViewPage(ctx, env, in, r, day, at, withCaption, withButtons, 1)
+}
+
+func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at time.Time, withCaption, withButtons bool, page int) error {
 	if env == nil {
 		return r.Reply(ctx, "课表功能未初始化。")
 	}
@@ -407,6 +418,9 @@ func sendDayView(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at
 		keyboard = dayNavigationKeyboard(day.Format("2006-01-02"), at, in.UserOpenID)
 	}
 	if env.currentSettings().SendFormat == schedule.SendFormatMarkdown {
+		if page != 1 {
+			return r.Reply(ctx, "Markdown 课表不分页，请使用 /时间课表 或切换为图片格式。")
+		}
 		text, ok, err := env.RenderDayMarkdown(ctx, in, day)
 		if err != nil {
 			return err
@@ -416,12 +430,18 @@ func sendDayView(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at
 		}
 		return env.SendDayMarkdownWithKeyboard(ctx, in, r, caption+text, keyboard)
 	}
-	card, ok, err := env.RenderDayCard(ctx, in, r, day, at)
+	card, ok, err := env.RenderDayCardPage(ctx, in, r, day, at, page)
 	if err != nil {
+		if schedule.ErrorKindOf(err) == schedule.ErrorValidation {
+			return r.Reply(ctx, err.Error())
+		}
 		return err
 	}
 	if !ok {
 		return r.Reply(ctx, "当前会话还没有可展示的课程表。请先让成员导入课表，或在管理后台添加。")
+	}
+	if withButtons || card.Pages > 1 {
+		keyboard = cardPageKeyboard("day", day.Format("2006-01-02"), at, in.UserOpenID, card.Page, card.Pages)
 	}
 	return env.SendCardWithText(ctx, in, r, card, keyboard, caption)
 }

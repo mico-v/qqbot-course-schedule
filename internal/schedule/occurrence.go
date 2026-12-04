@@ -10,11 +10,14 @@ import (
 
 // Occurrence is one concrete class meeting expanded from a stored event.
 type Occurrence struct {
-	Event       Event
-	Start       time.Time
-	End         time.Time
-	SourceIndex int    // 1-based position in the member's stored event list
-	ShiftedFrom string // source day "2006-01-02" when produced by a 调休 marker
+	Event Event
+	Start time.Time
+	End   time.Time
+	// OriginalStart and OriginalEnd preserve the meeting bounds before day clipping.
+	OriginalStart time.Time
+	OriginalEnd   time.Time
+	SourceIndex   int    // 1-based position in the member's stored event list
+	ShiftedFrom   string // source day "2006-01-02" when produced by a 调休 marker
 }
 
 // lessOccurrence orders occurrences by start time first, then by end time.
@@ -84,80 +87,110 @@ func ExpandEventOccurrences(event Event, startBound, endBound time.Time) []Occur
 		occurrenceEnd := occurrenceStart.Add(duration)
 		if occurrenceStart.Before(endBound) && occurrenceEnd.After(startBound) {
 			seen[key] = true
-			result = append(result, Occurrence{Event: event, Start: occurrenceStart, End: occurrenceEnd})
+			result = append(result, Occurrence{Event: event, Start: occurrenceStart, End: occurrenceEnd, OriginalStart: occurrenceStart, OriginalEnd: occurrenceEnd})
 		}
 	}
 	sort.SliceStable(result, func(i, j int) bool { return lessOccurrence(result[i], result[j]) })
 	return result
 }
 
-// ExpandEventsOnDay expands every event over one local calendar day.
+// ExpandEventsOnDay expands and clips every event overlapping one local day.
+// Source-day overrides are intentionally not applied when copying a shift.
 func ExpandEventsOnDay(events []Event, day time.Time) []Occurrence {
 	dayStart := beginningOfDay(day)
-	dayEnd := dayStart.Add(24 * time.Hour)
-	dayText := dayStart.Format("2006-01-02")
+	dayEnd := dayStart.AddDate(0, 0, 1)
 	var found []Occurrence
 	for index, event := range events {
 		for _, occurrence := range ExpandEventOccurrences(event, dayStart, dayEnd) {
-			if occurrence.Start.Format("2006-01-02") != dayText {
-				continue
-			}
 			occurrence.SourceIndex = index + 1
 			found = append(found, occurrence)
 		}
 	}
-	return found
+	return ClippedOccurrences(found, dayStart, dayEnd, true, nil)
 }
 
-// ExpandIndexedOccurrences expands a member's events inside a window, applying
-// holiday and shift markers. Holiday days lose their own occurrences; shift
-// days show the source day's classes at the same clock times.
+type overrideWindow struct {
+	start, end time.Time
+	rule       DayOverride
+}
+
+// ExpandIndexedOccurrences expands events in a window and replaces the local
+// day slices covered by holidays or shifts, including overnight carry-ins.
+// Shifts copy only the source day's slice, without applying source overrides.
 func ExpandIndexedOccurrences(events []Event, overrides map[string]DayOverride, startBound, endBound time.Time) []Occurrence {
+	if !endBound.After(startBound) {
+		return nil
+	}
+	var windows []overrideWindow
+	for dayText, rule := range overrides {
+		if rule.Kind != DayOverrideHoliday && rule.Kind != DayOverrideShift {
+			continue
+		}
+		day, err := time.ParseInLocation("2006-01-02", dayText, LocalTZ)
+		if err != nil {
+			continue
+		}
+		end := day.AddDate(0, 0, 1)
+		if day.Before(endBound) && end.After(startBound) {
+			windows = append(windows, overrideWindow{day, end, rule})
+		}
+	}
+	sort.Slice(windows, func(i, j int) bool { return windows[i].start.Before(windows[j].start) })
 	var indexed []Occurrence
 	for index, event := range events {
 		for _, occurrence := range ExpandEventOccurrences(event, startBound, endBound) {
-			if _, overridden := overrides[occurrence.Start.Format("2006-01-02")]; overridden {
-				continue
-			}
 			occurrence.SourceIndex = index + 1
-			indexed = append(indexed, occurrence)
+			cursor := occurrence.Start
+			first := sort.Search(len(windows), func(i int) bool { return windows[i].end.After(cursor) })
+			for _, window := range windows[first:] {
+				if !window.start.Before(occurrence.End) {
+					break
+				}
+				if window.start.After(cursor) {
+					part := occurrence
+					part.Start, part.End = cursor, window.start
+					if part.Start.Before(endBound) && part.End.After(startBound) {
+						indexed = append(indexed, part)
+					}
+				}
+				if window.end.After(cursor) {
+					cursor = window.end
+				}
+			}
+			if cursor.Before(occurrence.End) {
+				occurrence.Start = cursor
+				if occurrence.Start.Before(endBound) && occurrence.End.After(startBound) {
+					indexed = append(indexed, occurrence)
+				}
+			}
 		}
 	}
-
 	sourceCache := make(map[string][]Occurrence)
-	for dayText, rule := range overrides {
+	for _, window := range windows {
+		rule := window.rule
 		if rule.Kind != DayOverrideShift || rule.SourceDay == "" {
-			continue
-		}
-		targetDay, err := time.ParseInLocation("2006-01-02", dayText, LocalTZ)
-		if err != nil {
 			continue
 		}
 		sourceDay, err := time.ParseInLocation("2006-01-02", rule.SourceDay, LocalTZ)
 		if err != nil {
 			continue
 		}
-		targetStart := beginningOfDay(targetDay)
-		targetEnd := targetStart.Add(24 * time.Hour)
-		if !targetStart.Before(endBound) || !targetEnd.After(startBound) {
-			continue
-		}
-		sourceStart := beginningOfDay(sourceDay)
 		cached, ok := sourceCache[rule.SourceDay]
 		if !ok {
 			cached = ExpandEventsOnDay(events, sourceDay)
 			sourceCache[rule.SourceDay] = cached
 		}
+		offset := window.start.Sub(sourceDay)
 		for _, occurrence := range cached {
-			shiftedStart := targetStart.Add(occurrence.Start.Sub(sourceStart))
 			shifted := occurrence
-			shifted.Start = shiftedStart
-			shifted.End = shiftedStart.Add(occurrence.End.Sub(occurrence.Start))
+			shifted.Start = occurrence.Start.Add(offset)
+			shifted.End = occurrence.End.Add(offset)
+			shifted.OriginalStart = occurrence.OriginalStart.Add(offset)
+			shifted.OriginalEnd = occurrence.OriginalEnd.Add(offset)
 			shifted.ShiftedFrom = rule.SourceDay
-			indexed = append(indexed, shifted)
+			indexed = append(indexed, ClippedOccurrences([]Occurrence{shifted}, startBound, endBound, true, nil)...)
 		}
 	}
-
 	sort.SliceStable(indexed, func(i, j int) bool { return lessOccurrence(indexed[i], indexed[j]) })
 	return indexed
 }

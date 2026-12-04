@@ -26,6 +26,7 @@ const (
 // registered command shows up without editing this list.
 var panelOrder = []string{
 	"/课表",
+	"/时间课表",
 	"/上课时长榜",
 	"/休假", "/调休", "/销假", "/假期",
 	"/绑定QQ", "/解绑QQ",
