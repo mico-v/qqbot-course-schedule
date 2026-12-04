@@ -68,6 +68,7 @@ func TestTimelineCommandAlwaysSendsImageAndKeepsViewInCallbacks(t *testing.T) {
 	msg.Content = "/时间课表 2026-09-17 08:30 第2页"
 	dispatch(context.Background(), env, handler, msg)
 	reply := waitMessage(t, fake)
+	assertDateNavigationReply(t, reply, true, 1)
 	markdown, _ := reply["markdown"].(map[string]any)
 	content, _ := markdown["content"].(string)
 	if !strings.Contains(content, "timeline_") || !strings.Contains(content, "2026-09-17 08:30") {
@@ -88,6 +89,7 @@ func TestTimelineCommandAlwaysSendsImageAndKeepsViewInCallbacks(t *testing.T) {
 	}
 	handler.HandleCallback(context.Background(), &Callback{Data: "timeline:2026-09-18@08:30#2", EventID: "TIMELINE-CB", GroupOpenID: base.GroupOpenID, UserOpenID: base.UserOpenID})
 	reply = waitMessage(t, fake)
+	assertDateNavigationReply(t, reply, true, 1)
 	markdown, _ = reply["markdown"].(map[string]any)
 	content, _ = markdown["content"].(string)
 	if !strings.Contains(content, "timeline_") || !strings.Contains(content, "2026-09-18 08:30") {
@@ -173,4 +175,17 @@ func TestDayImagePaginationUsesRequestedPageAndKeyboard(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(reply), "rank_") {
 		t.Fatalf("rank callback=%+v", reply)
 	}
+	for _, command := range []string{"/课表 第2页", "/课表 14:00 第2页", "/时间课表 第2页", "/时间课表 14:00 第2页", "/时间课表 今天 第2页"} {
+		msg := freshMessage(base)
+		msg.Content = command
+		dispatch(context.Background(), env, handler, msg)
+		reply := waitMessage(t, fake)
+		assertDateNavigationReply(t, reply, strings.Contains(command, "今天"), 1)
+	}
+	env.Buttons = false
+	for _, view := range []string{"day", "timeline"} {
+		handler.HandleCallback(context.Background(), &Callback{Data: view + ":2026-09-18@08:30#2", EventID: "DISABLED-" + view, GroupOpenID: base.GroupOpenID, UserOpenID: base.UserOpenID})
+		assertDateNavigationReply(t, waitMessage(t, fake), false, 0)
+	}
+
 }

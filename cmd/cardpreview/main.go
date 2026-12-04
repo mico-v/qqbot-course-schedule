@@ -195,7 +195,7 @@ func sampleTimeline(count int) (*schedule.DayTimeline, error) {
 				add("冲突课程 · 数据结构", day.Add(9*time.Hour), day.Add(11*time.Hour), "教二 405")
 			}
 			if i%6 == 1 {
-				add("跨天晚课", day.Add(-time.Hour), day.Add(time.Hour), "线上")
+				add("晨读", day.Add(7*time.Hour+45*time.Minute), day.Add(8*time.Hour+15*time.Minute), "线上")
 			}
 			if i%6 == 2 {
 				member.Events = append(member.Events, schedule.Event{"SUMMARY": "校园活动", "DTSTART": day.Format("20060102"), "DTEND": day.AddDate(0, 0, 1).Format("20060102")})

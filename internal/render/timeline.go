@@ -12,11 +12,12 @@ import (
 )
 
 const (
-	timelineAvatarSize = 48
-	timelineDetailFont = 17
-	timelineClockFont  = 14
-	timelineTitleFont  = 18
-	timelineDetailGapX = 24
+	timelineAvatarSize       = 48
+	timelineClockFont        = 13
+	timelineMaxTitleFont     = 28
+	timelineMinTitleFont     = 10
+	timelineTextPadding      = 6
+	timelineMetadataMinWidth = 120
 )
 
 // TimelineCardData supplies complete day data and optional cached avatars.
@@ -65,22 +66,23 @@ func (r *Renderer) DrawTimeline(data TimelineCardData, layout TimelineLayout) im
 		fc.drawText(dc, 1100, 112, data.BotName, 18, "#dbeafe", true, 280)
 	}
 	fc.drawText(dc, timelineMargin, 187, "成员 / 当天课程", 18, "#64748b", true, 200)
-	for hour := 0; hour <= 24; hour += 2 {
-		x := timelinePlotLeft + float64(hour)*timelinePlotWidth/24
-		label := fmt.Sprintf("%02d:00", hour)
+	ticks := timelineTicks(layout.Start, layout.End)
+	for _, tick := range ticks {
+		x := timelinePosition(layout.Start, layout.End, tick)
+		label := timelineClock(tick, day)
 		width := fc.measureText(label, 16, false)
 		left := math.Max(timelinePlotLeft-width/2, math.Min(timelineWidth-width-8, x-width/2))
 		fc.drawText(dc, left, 188, label, 16, "#64748b", false, 0)
 	}
 	for _, row := range layout.Rows {
-		drawTimelineRow(dc, fc, data, row)
+		drawTimelineRow(dc, fc, data, row, layout, ticks)
 	}
 	if len(layout.Rows) == 0 {
 		fc.drawTextCentered(dc, 0, timelineWidth, 260, "暂无成员课表数据", 22, "#64748b", false)
 	}
 	reference := data.Timeline.Reference
-	if !reference.Before(day) && reference.Before(day.AddDate(0, 0, 1)) && len(layout.Rows) > 0 {
-		x := timelinePosition(day, reference)
+	if !reference.Before(layout.Start) && !reference.After(layout.End) && len(layout.Rows) > 0 {
+		x := timelinePosition(layout.Start, layout.End, reference)
 		dc.SetHexColor("#ef4444")
 		dc.SetLineWidth(2)
 		dc.SetDash(5, 5)
@@ -94,7 +96,7 @@ func (r *Renderer) DrawTimeline(data TimelineCardData, layout TimelineLayout) im
 		dc.Fill()
 		fc.drawText(dc, left+8, 209, label, 14, "#ffffff", true, 0)
 	}
-	footer := fmt.Sprintf("00:00—24:00 · 时间以本地时区为准 · 第 %d/%d 页", layout.Page, layout.Pages)
+	footer := fmt.Sprintf("%s—%s · 时间以本地时区为准 · 第 %d/%d 页", timelineClock(layout.Start, day), timelineClock(layout.End, day), layout.Page, layout.Pages)
 	if layout.Pages > 1 {
 		footer += " · /时间课表 " + day.Format("01-02") + " 第N页"
 	}
@@ -105,7 +107,7 @@ func (r *Renderer) DrawTimeline(data TimelineCardData, layout TimelineLayout) im
 	return dc.Image()
 }
 
-func drawTimelineRow(dc *gg.Context, fc *faceCache, data TimelineCardData, row TimelineRowLayout) {
+func drawTimelineRow(dc *gg.Context, fc *faceCache, data TimelineCardData, row TimelineRowLayout, layout TimelineLayout, ticks []time.Time) {
 	top := float64(row.Top)
 	dc.SetHexColor("#ffffff")
 	dc.DrawRoundedRectangle(timelineMargin, top, timelineWidth-timelineMargin*2, float64(row.Height), 12)
@@ -127,19 +129,16 @@ func drawTimelineRow(dc *gg.Context, fc *faceCache, data TimelineCardData, row T
 	}
 	fc.drawText(dc, timelineMargin+16, top+76, note, 15, "#64748b", false, timelinePlotLeft-timelineMargin-28)
 	barTop := row.Top + timelineRowPadding
-	if row.allDay > 0 {
-		fc.drawText(dc, timelinePlotLeft, float64(barTop), fmt.Sprintf("全天日程 %d 项（见明细）", row.allDay), 17, "#b45309", true, timelinePlotWidth)
-		barTop += timelineAllDayHeight
+	timedTop := barTop + row.allDay*timelineLaneHeight
+	gridHeight := row.lanes * timelineLaneHeight
+	if len(row.Courses) == 0 {
+		gridHeight = timelineLaneHeight
 	}
-	gridHeight := maxInt(timelineLaneHeight, row.lanes*timelineLaneHeight)
-	for hour := 0; hour <= 24; hour++ {
-		x := timelinePlotLeft + float64(hour)*timelinePlotWidth/24
-		dc.SetHexColor("#f1f5f9")
-		if hour%2 == 0 {
-			dc.SetHexColor("#e2e8f0")
-		}
+	for _, tick := range ticks {
+		x := timelinePosition(layout.Start, layout.End, tick)
+		dc.SetHexColor("#e2e8f0")
 		dc.SetLineWidth(1)
-		dc.DrawLine(x, float64(barTop), x, float64(barTop+gridHeight))
+		dc.DrawLine(x, float64(timedTop), x, float64(timedTop+gridHeight))
 		dc.Stroke()
 	}
 	if len(row.Courses) == 0 {
@@ -149,13 +148,15 @@ func drawTimelineRow(dc *gg.Context, fc *faceCache, data TimelineCardData, row T
 		}
 		fc.drawText(dc, timelinePlotLeft+20, top+32, message, 20, "#94a3b8", false, timelinePlotWidth-40)
 	}
+	allDayLane := 0
 	for _, block := range row.Courses {
-		if block.Course.AllDay {
-			continue
-		}
-		y := float64(barTop + block.Lane*timelineLaneHeight)
+		y := float64(timedTop + block.Lane*timelineLaneHeight)
 		key := "upcoming"
-		if !block.Course.End.After(data.Timeline.Reference) {
+		if block.Course.AllDay {
+			y = float64(barTop + allDayLane*timelineLaneHeight)
+			allDayLane++
+			key = "holiday"
+		} else if !block.Course.End.After(data.Timeline.Reference) {
 			key = "finished"
 		} else if !block.Course.Start.After(data.Timeline.Reference) {
 			key = "active"
@@ -167,46 +168,90 @@ func drawTimelineRow(dc *gg.Context, fc *faceCache, data TimelineCardData, row T
 		dc.SetHexColor(colors.accent)
 		dc.DrawRectangle(block.X, y, math.Min(3, block.Width), timelineBarHeight)
 		dc.Fill()
-		if block.Width >= 26 {
-			// A small transparent layer clips text locally without allocating
-			// a full-canvas clipping mask for every course block.
-			label := gg.NewContext(int(math.Ceil(block.Width)), timelineBarHeight)
-			text := fmt.Sprintf("%d", block.Number)
-			if block.Width >= 70 {
-				text += " " + block.Course.Name
+		drawTimelineBlockText(dc, fc, block, y, data.Timeline.Day, colors.foreground)
+	}
+}
+
+// timelineTitle chooses the largest readable size that fits the entire title.
+// Only titles that cannot fit at the minimum size are ellipsized.
+func timelineTitle(fc *faceCache, text string, width, height float64) ([]string, int, float64) {
+	for size := timelineMaxTitleFont; size >= timelineMinTitleFont; size-- {
+		lineHeight := float64(fc.get(size, true).face.Metrics().Height) / 64
+		lines := fc.wrapText(text, size, width, true)
+		fits := float64(len(lines))*lineHeight <= height
+		for _, line := range lines {
+			fits = fits && fc.measureText(line, size, true) <= width
+		}
+		if fits {
+			// Balance a short wrapped title instead of leaving one CJK glyph
+			// stranded on its last line. Preserve explicit line breaks.
+			if len(lines) > 1 && !strings.Contains(text, "\n") {
+				balancedWidth := math.Min(width, fc.measureText(text, size, true)/float64(len(lines))+float64(size)/2)
+				balanced := fc.wrapText(text, size, balancedWidth, true)
+				if len(balanced) == len(lines) {
+					lines = balanced
+				}
 			}
-			fc.drawText(label, 6, 4, text, timelineTitleFont, colors.foreground, true, math.Max(1, block.Width-12))
-			if block.Width >= 100 {
-				fc.drawText(label, 6, 27, timelineClock(block.Course.Start, data.Timeline.Day)+"–"+timelineClock(block.Course.End, data.Timeline.Day), timelineClockFont, colors.foreground, false, block.Width-12)
+			return lines, size, lineHeight
+		}
+		if size == timelineMinTitleFont {
+			count := maxInt(1, int(height/lineHeight))
+			if len(lines) > count {
+				lines[count-1] = fc.fitText(strings.Join(lines[count-1:], ""), size, width, true)
+				lines = lines[:count]
 			}
-			dc.DrawImage(label.Image(), int(math.Round(block.X)), int(y))
+			for i := range lines {
+				lines[i] = fc.fitText(lines[i], size, width, true)
+			}
+			return lines, size, lineHeight
 		}
 	}
-	detailsTop := barTop + row.lanes*timelineLaneHeight + timelineDetailGap
-	detailWidth := (timelinePlotWidth - timelineDetailGapX) / timelineDetailColumns
-	for i, block := range row.Courses {
-		left := float64(timelinePlotLeft + (i%timelineDetailColumns)*(detailWidth+timelineDetailGapX))
-		y := float64(detailsTop + (i/timelineDetailColumns)*timelineDetailHeight)
+	return nil, timelineMinTitleFont, 0
+}
+
+func drawTimelineBlockText(dc *gg.Context, fc *faceCache, block TimelineCourseLayout, y float64, day time.Time, color string) {
+	padding := math.Min(timelineTextPadding, block.Width/8)
+	width := block.Width - padding*2
+	if width < 1 {
+		return
+	}
+	// Clip on a small transparent layer; gg.Pop does not restore clip masks.
+	label := gg.NewContext(int(math.Ceil(block.Width)), timelineBarHeight)
+	titleHeight := float64(timelineBarHeight - timelineTextPadding*2)
+	showMetadata := block.Width >= timelineMetadataMinWidth
+	const metadataHeight = 20
+	if showMetadata {
+		titleHeight -= metadataHeight
+	}
+	lines, size, lineHeight := timelineTitle(fc, block.Course.Name, width, titleHeight)
+	top := timelineTextPadding + math.Max(0, (titleHeight-float64(len(lines))*lineHeight)/2)
+	for _, line := range lines {
+		fc.drawTextCentered(label, padding, block.Width-padding, top, line, size, color, true)
+		top += lineHeight
+	}
+	if showMetadata {
 		course := block.Course
-		title := fmt.Sprintf("%d  %s", block.Number, course.Name)
-		fc.drawText(dc, left, y, title, timelineDetailFont, "#334155", true, float64(detailWidth))
-		clock := timelineClock(course.Start, data.Timeline.Day) + "–" + timelineClock(course.End, data.Timeline.Day)
+		text := timelineClock(course.Start, day) + "–" + timelineClock(course.End, day)
 		if course.AllDay {
-			clock = "全天"
-		}
-		if course.OriginalStart.Before(data.Timeline.Day) || course.OriginalEnd.After(data.Timeline.Day.AddDate(0, 0, 1)) {
-			clock += " · 跨天"
+			text = "全天"
+		} else if course.OriginalStart.Before(day) || course.OriginalEnd.After(day.AddDate(0, 0, 1)) {
+			text += " · 跨天"
 		}
 		if course.Location != "" {
-			clock += " · " + strings.TrimSpace(course.Location)
+			text += " · " + strings.TrimSpace(course.Location)
 		}
-		fc.drawText(dc, left, y+21, clock, timelineClockFont, "#64748b", false, float64(detailWidth))
+		text = fc.fitText(text, timelineClockFont, width, false)
+		fc.drawTextCentered(label, padding, block.Width-padding, timelineBarHeight-metadataHeight-timelineTextPadding, text, timelineClockFont, color, false)
 	}
+	dc.DrawImage(label.Image(), int(math.Round(block.X)), int(y))
 }
 
 func timelineClock(value, day time.Time) string {
 	if value.Equal(day.AddDate(0, 0, 1)) {
 		return "24:00"
+	}
+	if value.Second() != 0 {
+		return value.Format("15:04:05")
 	}
 	return value.Format("15:04")
 }

@@ -13,6 +13,8 @@ import (
 type DayQuery struct {
 	Day time.Time
 	At  time.Time
+	// HasDate distinguishes an explicit date from a time-only query.
+	HasDate bool
 }
 
 // HasTime reports whether the query pins a clock time.
@@ -79,7 +81,7 @@ func ParseDayQuery(value string, today time.Time) (*DayQuery, string) {
 	if len(days) == 1 {
 		day = days[0]
 	}
-	query := &DayQuery{Day: day}
+	query := &DayQuery{Day: day, HasDate: len(days) == 1}
 	if hasTime {
 		query.At = day.Add(offset)
 	}

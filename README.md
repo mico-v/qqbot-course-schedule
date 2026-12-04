@@ -69,7 +69,7 @@ COVERAGE_STAGE=p2 bash scripts/test-all.sh
 RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 ```
 
-当前 Go 总覆盖率 77.0%，CI 强制 75% 下限。后续覆盖率阶梯记录在
+当前 Go 总覆盖率 77.3%，CI 强制 75% 下限。后续覆盖率阶梯记录在
 [ARCHITECTURE.md](ARCHITECTURE.md#83-必须通过的检查)。
 
 ## 部署
@@ -89,7 +89,8 @@ RUN_WEB=1 COVERAGE_STAGE=p2 bash scripts/test-all.sh
 
 - `/时间课表`：今天的全天时间线，每位成员一个区域，显示全部课程。
 - `/时间课表 明天`、`/时间课表 12-04 14:00 第2页`：指定日期、查看时刻或页码。
-- 时间线始终输出图片；原 `/课表` 维持已有图片/Markdown 设置，图片支持 `第N页`。大群按高度分页，有按钮时可翻日/翻页，无按钮时发送文字页码。
+- 时间轴按全体成员当天最早上课、最晚下课自动缩放，课程名在框内自动换行/调整字号，不重复显示明细；全天事件不影响缩放。
+- 时间线始终输出图片；原 `/课表` 维持已有图片/Markdown 设置，图片支持 `第N页`。大群按高度分页；日期卡片统一在未指定日期时不带按钮（仅时间/页码也不带）；显式日期（含“今天”）时，时间线仅显示上一天/下一天，翻页发送文字 `第N页`，日卡图片可额外显示翻页按钮。
 - 本地预览：`go run ./cmd/cardpreview -timeline -members 40 -page 2 -o /tmp/timeline.jpg`。
 
 ![全天时间线预览](assets/preview/timeline-preview.jpg)

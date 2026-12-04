@@ -12,7 +12,7 @@ import (
 )
 
 func TestCardKeyboards(t *testing.T) {
-	dayKeyboard := dayNavigationKeyboard("2026-09-17", time.Time{}, "U1")
+	dayKeyboard := viewNavigationKeyboard("day", "2026-09-17", time.Time{}, "U1")
 	buttons := dayKeyboard.Content.Rows[0].Buttons
 	if len(buttons) != 2 {
 		t.Fatalf("buttons = %d", len(buttons))
@@ -20,7 +20,7 @@ func TestCardKeyboards(t *testing.T) {
 	if buttons[0].Action.Data != "day:2026-09-16" || buttons[1].Action.Data != "day:2026-09-18" {
 		t.Fatalf("day data = %q %q", buttons[0].Action.Data, buttons[1].Action.Data)
 	}
-	timedKeyboard := dayNavigationKeyboard("2026-09-17", time.Date(2026, 9, 17, 18, 0, 0, 0, schedule.LocalTZ), "U1")
+	timedKeyboard := viewNavigationKeyboard("day", "2026-09-17", time.Date(2026, 9, 17, 18, 0, 0, 0, schedule.LocalTZ), "U1")
 	timedButtons := timedKeyboard.Content.Rows[0].Buttons
 	if timedButtons[0].Action.Data != "day:2026-09-16@18:00" || timedButtons[1].Action.Data != "day:2026-09-18@18:00" {
 		t.Fatalf("timed day data = %q %q", timedButtons[0].Action.Data, timedButtons[1].Action.Data)
@@ -187,5 +187,117 @@ func TestScheduleCommandWithoutDateSendsImageOnly(t *testing.T) {
 	}
 	if keyboard, _ := reply["keyboard"].(map[string]any); keyboard != nil {
 		t.Fatalf("today's image must not carry buttons: %+v", reply)
+	}
+}
+
+func TestSharedDateCardNavigationPolicy(t *testing.T) {
+	day := time.Date(2026, 12, 4, 0, 0, 0, 0, schedule.LocalTZ)
+	for _, view := range []dateCardNavigation{{View: "day", Paginate: true}, {View: "timeline"}} {
+		for _, explicit := range []bool{false, true} {
+			for _, page := range []int{1, 2, 3} {
+				query := dateCardQuery{Day: day, At: day.Add(18 * time.Hour), Page: page, HasDate: explicit}
+				keyboard := dateCardKeyboard(view, query, "U1", 3)
+				if !explicit {
+					if keyboard != nil {
+						t.Fatalf("implicit query gained navigation: %+v %+v", view, keyboard)
+					}
+					continue
+				}
+				wantRows := 1
+				if view.Paginate {
+					wantRows++
+				}
+				if keyboard == nil || len(keyboard.Content.Rows) != wantRows || len(keyboard.Content.Rows[0].Buttons) != 2 {
+					t.Fatalf("view=%+v page=%d keyboard=%+v", view, page, keyboard)
+				}
+				buttons := keyboard.Content.Rows[0].Buttons
+				if buttons[0].Action.Data != view.View+":2026-12-03@18:00" || buttons[1].Action.Data != view.View+":2026-12-05@18:00" {
+					t.Fatalf("date buttons=%+v", buttons)
+				}
+				for _, row := range keyboard.Content.Rows {
+					for _, button := range row.Buttons {
+						if button.Action.Permission.SpecifyUserIDs[0] != "U1" {
+							t.Fatalf("lost button ownership: %+v", button)
+						}
+					}
+				}
+				if view.Paginate {
+					want := 1
+					if page == 2 {
+						want = 2
+					}
+					if len(keyboard.Content.Rows[1].Buttons) != want {
+						t.Fatalf("page=%d buttons=%+v", page, keyboard.Content.Rows[1])
+					}
+				}
+			}
+		}
+	}
+	for _, page := range []int{0, 4} {
+		keyboard := cardPageKeyboard("day", "2026-12-04", time.Time{}, "U1", page, 3)
+		if len(keyboard.Content.Rows) != 1 {
+			t.Fatalf("invalid page created navigation row: %+v", keyboard)
+		}
+	}
+}
+
+func TestDateCardCommandsUseSharedButtonPolicy(t *testing.T) {
+	fake, env, handler, base := setupMarkdownEnv(t)
+	env.Buttons = true
+	for _, format := range []string{schedule.SendFormatImage, schedule.SendFormatMarkdown} {
+		settings := schedule.DefaultSettings()
+		settings.SendFormat = format
+		if err := env.Service.SaveBotSettings(settings); err != nil {
+			t.Fatal(err)
+		}
+		for _, prefix := range []string{"/课表", "/时间课表"} {
+			for _, args := range []string{"", "14:00", "第1页", "晚上 第1页", "今天", "明天 14:00", "2026-09-17", "今晚"} {
+				msg := freshMessage(base)
+				msg.Content = strings.TrimSpace(prefix + " " + args)
+				dispatch(context.Background(), env, handler, msg)
+				reply := waitMessage(t, fake)
+				explicit := args == "今天" || args == "明天 14:00" || args == "2026-09-17" || args == "今晚"
+				assertDateNavigationReply(t, reply, explicit, 1)
+			}
+		}
+	}
+	env.Buttons = false
+	for _, prefix := range []string{"/课表", "/时间课表"} {
+		msg := freshMessage(base)
+		msg.Content = prefix + " 明天"
+		dispatch(context.Background(), env, handler, msg)
+		assertDateNavigationReply(t, waitMessage(t, fake), false, 0)
+	}
+}
+
+func assertDateNavigationReply(t *testing.T, reply map[string]any, want bool, rows int) {
+	t.Helper()
+	keyboard, _ := reply["keyboard"].(map[string]any)
+	if !want {
+		if keyboard != nil {
+			t.Fatalf("unexpected keyboard: %+v", reply)
+		}
+		return
+	}
+	if keyboard == nil {
+		t.Fatalf("missing keyboard: %+v", reply)
+	}
+	content, _ := keyboard["content"].(map[string]any)
+	actual, _ := content["rows"].([]any)
+	if len(actual) != rows {
+		t.Fatalf("keyboard rows=%d want=%d: %+v", len(actual), rows, reply)
+	}
+	buttons, _ := actual[0].(map[string]any)["buttons"].([]any)
+	if len(buttons) != 2 {
+		t.Fatalf("date buttons=%+v", buttons)
+	}
+	for i, label := range []string{"上一天", "下一天"} {
+		button := buttons[i].(map[string]any)
+		if button["render_data"].(map[string]any)["label"] != label {
+			t.Fatalf("date label=%+v", button)
+		}
+		if strings.Contains(button["action"].(map[string]any)["data"].(string), "#") {
+			t.Fatalf("date navigation retained page: %+v", button)
+		}
 	}
 }

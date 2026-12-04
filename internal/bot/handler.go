@@ -209,15 +209,15 @@ func (h *Handler) HandleCallback(ctx context.Context, cb *Callback) {
 	}
 	switch action {
 	case "day", "timeline":
-		day, at, page, ok := parseCardCallback(param)
+		query, ok := parseDateCardCallback(param)
 		if !ok {
 			return
 		}
 		var err error
 		if action == "timeline" {
-			err = sendTimelineView(ctx, h.env, in, r, day, at, page)
+			err = sendTimelineView(ctx, h.env, in, r, query)
 		} else {
-			err = sendDayViewPage(ctx, h.env, in, r, day, at, true, true, page)
+			err = sendDayViewPage(ctx, h.env, in, r, query)
 		}
 		if err != nil {
 			slog.Error("card callback failed", "view", action, "err", err)

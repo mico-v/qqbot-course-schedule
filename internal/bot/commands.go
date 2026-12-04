@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mico-v/qqbot-course-schedule/internal/qqapi"
 	"github.com/mico-v/qqbot-course-schedule/internal/schedule"
 	"github.com/mico-v/qqbot-course-schedule/internal/wakeup"
 )
@@ -144,18 +143,11 @@ func (h *Handler) handleScheduleCommand(ctx context.Context, in *Inbound, r *Rep
 	if h.env == nil {
 		return r.Reply(ctx, "课表功能未初始化。")
 	}
-	args, page, err := parseCardPageArgs(in.Args)
-	if err != nil {
-		return r.Reply(ctx, err.Error())
-	}
-	query, message := schedule.ParseDayQuery(args, h.env.now())
+	query, message := parseDateCardQuery(in.Args, h.env.now())
 	if message != "" {
 		return r.Reply(ctx, message)
 	}
-	if query == nil {
-		return sendDayViewPage(ctx, h.env, in, r, h.env.now(), time.Time{}, false, false, page)
-	}
-	return sendDayViewPage(ctx, h.env, in, r, query.Day, query.At, true, true, page)
+	return sendDayViewPage(ctx, h.env, in, r, query)
 }
 
 func (h *Handler) handleImportCommand(ctx context.Context, in *Inbound, r *Replier) error {
@@ -397,31 +389,22 @@ func (h *Handler) handleSyncPanelCommand(ctx context.Context, in *Inbound, r *Re
 	return r.Reply(ctx, fmt.Sprintf("指令面板已同步：新建 %d 个，更新 %d 个。", created, updated))
 }
 
-// sendDayView sends one day's schedule in the configured format. withCaption
-// adds the "YYYY-MM-DD[ HH:MM] 的课表：" line above the image/markdown list, and
-// withButtons attaches the previous/next day navigation buttons. at, when
-// non-zero, pins the reference instant used for statuses and countdowns.
-func sendDayView(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at time.Time, withCaption, withButtons bool) error {
-	return sendDayViewPage(ctx, env, in, r, day, at, withCaption, withButtons, 1)
-}
-
-func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, day, at time.Time, withCaption, withButtons bool, page int) error {
+// sendDayViewPage shares date navigation policy across image and Markdown cards.
+func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, query dateCardQuery) error {
 	if env == nil {
 		return r.Reply(ctx, "课表功能未初始化。")
 	}
 	caption := ""
-	if withCaption {
-		caption = dayCaption(day, at)
+	if query.HasQuery {
+		caption = dayCaption(query.Day, query.At)
 	}
-	var keyboard *qqapi.Keyboard
-	if withButtons {
-		keyboard = dayNavigationKeyboard(day.Format("2006-01-02"), at, in.UserOpenID)
-	}
+	navigation := dateCardNavigation{View: "day", Paginate: true}
+	keyboard := dateCardKeyboard(navigation, query, in.UserOpenID, 1)
 	if env.currentSettings().SendFormat == schedule.SendFormatMarkdown {
-		if page != 1 {
+		if query.Page != 1 {
 			return r.Reply(ctx, "Markdown 课表不分页，请使用 /时间课表 或切换为图片格式。")
 		}
-		text, ok, err := env.RenderDayMarkdown(ctx, in, day)
+		text, ok, err := env.RenderDayMarkdown(ctx, in, query.Day)
 		if err != nil {
 			return err
 		}
@@ -430,7 +413,7 @@ func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, day
 		}
 		return env.SendDayMarkdownWithKeyboard(ctx, in, r, caption+text, keyboard)
 	}
-	card, ok, err := env.RenderDayCardPage(ctx, in, r, day, at, page)
+	card, ok, err := env.RenderDayCardPage(ctx, in, r, query.Day, query.At, query.Page)
 	if err != nil {
 		if schedule.ErrorKindOf(err) == schedule.ErrorValidation {
 			return r.Reply(ctx, err.Error())
@@ -440,9 +423,7 @@ func sendDayViewPage(ctx context.Context, env *Env, in *Inbound, r *Replier, day
 	if !ok {
 		return r.Reply(ctx, "当前会话还没有可展示的课程表。请先让成员导入课表，或在管理后台添加。")
 	}
-	if withButtons || card.Pages > 1 {
-		keyboard = cardPageKeyboard("day", day.Format("2006-01-02"), at, in.UserOpenID, card.Page, card.Pages)
-	}
+	keyboard = dateCardKeyboard(navigation, query, in.UserOpenID, card.Pages)
 	return env.SendCardWithText(ctx, in, r, card, keyboard, caption)
 }
 

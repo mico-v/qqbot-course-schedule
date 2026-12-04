@@ -9,24 +9,6 @@ import (
 	"github.com/mico-v/qqbot-course-schedule/internal/schedule"
 )
 
-// dayNavigationKeyboard builds the 上一天 / 下一天 callback buttons for a day.
-// The button data uses the same day: action for both the image and markdown
-// send formats, so the handler re-renders the day in the configured format.
-// When at is non-zero its clock is appended as @HH:MM so navigation keeps the
-// parsed reference time.
-func dayNavigationKeyboard(selected string, at time.Time, userOpenID string) *qqapi.Keyboard {
-	suffix := ""
-	if !at.IsZero() {
-		suffix = "@" + at.In(schedule.LocalTZ).Format("15:04")
-	}
-	return &qqapi.Keyboard{Content: qqapi.KeyboardContent{Rows: []qqapi.KeyboardRow{{
-		Buttons: []qqapi.KeyboardButton{
-			callbackButton("prev", "上一天", "day:"+shiftDay(selected, -1)+suffix, userOpenID),
-			callbackButton("next", "下一天", "day:"+shiftDay(selected, 1)+suffix, userOpenID),
-		},
-	}}}}
-}
-
 // cardKeyboardForRank builds 本周 / 上周 / 本月 callback buttons.
 func cardKeyboardForRank(userOpenID string) *qqapi.Keyboard {
 	return &qqapi.Keyboard{Content: qqapi.KeyboardContent{Rows: []qqapi.KeyboardRow{{
@@ -63,43 +45,63 @@ func callbackButton(id, label, data, userOpenID string) qqapi.KeyboardButton {
 	}
 }
 
+// dateCardNavigation defines view capabilities, not per-command button toggles.
+// The shared policy always requires an explicit date; the sender applies the
+// platform capability switch independently of query intent.
+type dateCardNavigation struct {
+	View     string
+	Paginate bool
+}
+
+func dateCardKeyboard(navigation dateCardNavigation, query dateCardQuery, userOpenID string, pages int) *qqapi.Keyboard {
+	if !query.HasDate {
+		return nil
+	}
+	selected := query.Day.In(schedule.LocalTZ).Format("2006-01-02")
+	if navigation.Paginate {
+		return cardPageKeyboard(navigation.View, selected, query.At, userOpenID, query.Page, pages)
+	}
+	return viewNavigationKeyboard(navigation.View, selected, query.At, userOpenID)
+}
+
+// viewNavigationKeyboard keeps the selected view and clock while changing days.
+func viewNavigationKeyboard(view, selected string, at time.Time, userOpenID string) *qqapi.Keyboard {
+	return &qqapi.Keyboard{Content: qqapi.KeyboardContent{Rows: []qqapi.KeyboardRow{{
+		Buttons: []qqapi.KeyboardButton{
+			callbackButton("prev", "上一天", dateCardCallbackData(view, shiftDay(selected, -1), at, 0), userOpenID),
+			callbackButton("next", "下一天", dateCardCallbackData(view, shiftDay(selected, 1), at, 0), userOpenID),
+		},
+	}}}}
+}
+
 // cardPageKeyboard keeps the selected view and reference time while navigating.
 func cardPageKeyboard(view, selected string, at time.Time, userOpenID string, page, pages int) *qqapi.Keyboard {
-	keyboard := dayNavigationKeyboard(selected, at, userOpenID)
-	for i := range keyboard.Content.Rows[0].Buttons {
-		button := &keyboard.Content.Rows[0].Buttons[i]
-		button.Action.Data = view + button.Action.Data[len("day"):]
-	}
-	if pages <= 1 {
-		return keyboard
-	}
-	suffix := ""
-	if !at.IsZero() {
-		suffix = "@" + at.In(schedule.LocalTZ).Format("15:04")
-	}
-	var buttons []qqapi.KeyboardButton
-	if page > 1 {
-		buttons = append(buttons, callbackButton("page-prev", "上一页", fmt.Sprintf("%s:%s%s#%d", view, selected, suffix, page-1), userOpenID))
-	}
-	if page < pages {
-		buttons = append(buttons, callbackButton("page-next", "下一页", fmt.Sprintf("%s:%s%s#%d", view, selected, suffix, page+1), userOpenID))
-	}
-	keyboard.Content.Rows = append(keyboard.Content.Rows, qqapi.KeyboardRow{Buttons: buttons})
-	return keyboard
+	keyboard := viewNavigationKeyboard(view, selected, at, userOpenID)
+	return appendPageNavigation(keyboard, userOpenID, "page", page, pages, func(target int) string {
+		return dateCardCallbackData(view, selected, at, target)
+	})
 }
 
 func rankPageKeyboard(userOpenID, period string, page, pages int) *qqapi.Keyboard {
-	keyboard := cardKeyboardForRank(userOpenID)
-	if pages <= 1 {
+	return appendPageNavigation(cardKeyboardForRank(userOpenID), userOpenID, "rank-page", page, pages, func(target int) string {
+		return fmt.Sprintf("rankpage:%s#%d", url.QueryEscape(period), target)
+	})
+}
+
+// appendPageNavigation never appends an empty row or a button outside bounds.
+func appendPageNavigation(keyboard *qqapi.Keyboard, userOpenID, id string, page, pages int, data func(int) string) *qqapi.Keyboard {
+	if pages <= 1 || page < 1 || page > pages {
 		return keyboard
 	}
 	var buttons []qqapi.KeyboardButton
 	if page > 1 {
-		buttons = append(buttons, callbackButton("rank-page-prev", "上一页", fmt.Sprintf("rankpage:%s#%d", url.QueryEscape(period), page-1), userOpenID))
+		buttons = append(buttons, callbackButton(id+"-prev", "上一页", data(page-1), userOpenID))
 	}
 	if page < pages {
-		buttons = append(buttons, callbackButton("rank-page-next", "下一页", fmt.Sprintf("rankpage:%s#%d", url.QueryEscape(period), page+1), userOpenID))
+		buttons = append(buttons, callbackButton(id+"-next", "下一页", data(page+1), userOpenID))
 	}
-	keyboard.Content.Rows = append(keyboard.Content.Rows, qqapi.KeyboardRow{Buttons: buttons})
+	if len(buttons) > 0 {
+		keyboard.Content.Rows = append(keyboard.Content.Rows, qqapi.KeyboardRow{Buttons: buttons})
+	}
 	return keyboard
 }

@@ -41,8 +41,8 @@ func TestTimelineLayoutLanesAndTimeScale(t *testing.T) {
 	if row.lanes != 2 || row.Courses[0].Lane != 0 || row.Courses[1].Lane != 1 || row.Courses[2].Lane != 0 {
 		t.Fatalf("lanes=%+v", row)
 	}
-	wantX := float64(timelinePlotLeft) + float64(timelinePlotWidth)/3
-	if math.Abs(row.Courses[0].X-wantX) > 0.001 || math.Abs(row.Courses[0].Width-float64(timelinePlotWidth)/24) > 0.001 {
+	wantX := float64(timelinePlotLeft)
+	if math.Abs(row.Courses[0].X-wantX) > 0.001 || math.Abs(row.Courses[0].Width-float64(timelinePlotWidth)/3) > 0.001 {
 		t.Fatalf("geometry=%+v", row.Courses[0])
 	}
 }
@@ -113,7 +113,11 @@ func TestTimelineDrawsStatusesAllDayAndReferenceLine(t *testing.T) {
 	if img.Bounds().Dx() != timelineWidth || img.Bounds().Dy() > MaxCardHeight {
 		t.Fatalf("size=%v", img.Bounds())
 	}
-	x := int(timelinePosition(day.Day, day.Reference))
+	layout, err := LayoutTimeline(day, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := int(timelinePosition(layout.Start, layout.End, day.Reference))
 	red := 0
 	for y := timelineHeaderHeight + timelineAxisHeight; y < img.Bounds().Dy()-timelineFooterHeight; y++ {
 		r, g, b, _ := img.At(x, y).RGBA()
@@ -237,5 +241,181 @@ func BenchmarkDayCard20Members(b *testing.B) {
 		if _, _, err := renderer.DayCardPage(data, 1); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestTimelineRangeSharedAcrossAllPages(t *testing.T) {
+	day := timelineFixture(40, 3, false)
+	start := day.Day.Add(7*time.Hour + 45*time.Minute)
+	end := day.Day.Add(20*time.Hour + 25*time.Minute)
+	day.Members[0].Courses[0].Start = start
+	day.Members[39].Courses[2].End = end
+	day.Members[0].Courses = append(day.Members[0].Courses, schedule.TimelineCourse{Name: "全天", AllDay: true, Start: day.Day, End: day.Day.AddDate(0, 0, 1)})
+	first, err := LayoutTimeline(day, 1)
+	if err != nil || first.Pages < 2 {
+		t.Fatalf("layout=%+v err=%v", first, err)
+	}
+	for page := 1; page <= first.Pages; page++ {
+		layout, err := LayoutTimeline(day, page)
+		if err != nil || !layout.Start.Equal(start) || !layout.End.Equal(end) {
+			t.Fatalf("page=%d range=%s/%s err=%v", page, layout.Start, layout.End, err)
+		}
+		for _, row := range layout.Rows {
+			for _, block := range row.Courses {
+				if block.X < timelinePlotLeft || block.X+block.Width > timelinePlotLeft+timelinePlotWidth+0.001 {
+					t.Fatalf("block outside plot: %+v", block)
+				}
+				if block.Course.Start.Equal(start) && block.X != timelinePlotLeft {
+					t.Fatalf("earliest course did not fill left: %+v", block)
+				}
+				if block.Course.End.Equal(end) && math.Abs(block.X+block.Width-timelinePlotLeft-timelinePlotWidth) > 0.001 {
+					t.Fatalf("latest course did not fill right: %+v", block)
+				}
+			}
+		}
+	}
+}
+
+func TestTimelineRangeFallbackAndShortSpan(t *testing.T) {
+	for _, members := range []int{0, 1} {
+		day := timelineFixture(members, 2, false)
+		for i := range day.Members {
+			for j := range day.Members[i].Courses {
+				day.Members[i].Courses[j].AllDay = true
+			}
+		}
+		layout, err := LayoutTimeline(day, 1)
+		if err != nil || !layout.Start.Equal(day.Day) || !layout.End.Equal(day.Day.AddDate(0, 0, 1)) {
+			t.Fatalf("fallback=%+v err=%v", layout, err)
+		}
+		if members > 0 && layout.Rows[0].Height != timelineRowPadding*2+2*timelineLaneHeight {
+			t.Fatalf("all-day rows need independent bars, not duplicate details: %+v", layout.Rows[0])
+		}
+	}
+	day := timelineFixture(1, 1, false)
+	day.Members[0].Courses[0].End = day.Members[0].Courses[0].Start.Add(time.Minute)
+	layout, err := LayoutTimeline(day, 1)
+	if err != nil || layout.Rows[0].Courses[0].Width != timelinePlotWidth {
+		t.Fatalf("short course did not fill plot: %+v %v", layout, err)
+	}
+	if layout.Rows[0].Height != timelineRowPadding*2+timelineLaneHeight {
+		t.Fatalf("row reserved external details: %+v", layout.Rows[0])
+	}
+}
+
+func TestTimelineTicksIncludeExactBoundaries(t *testing.T) {
+	day := timelineFixture(1, 1, false).Day
+	for _, span := range []time.Duration{time.Second, time.Minute, 7 * time.Minute, 47 * time.Minute, 90 * time.Minute, 3 * time.Hour, 12 * time.Hour, 24 * time.Hour} {
+		start := day
+		if span < 24*time.Hour {
+			start = start.Add(7*time.Hour + 45*time.Minute)
+		}
+		end := start.Add(span)
+		ticks := timelineTicks(start, end)
+		if len(ticks) < 2 || len(ticks) > 10 || !ticks[0].Equal(start) || !ticks[len(ticks)-1].Equal(end) {
+			t.Fatalf("span=%s ticks=%v", span, ticks)
+		}
+		for i := 1; i < len(ticks); i++ {
+			if !ticks[i].After(ticks[i-1]) || timelinePosition(start, end, ticks[i])-timelinePosition(start, end, ticks[i-1]) < 80 {
+				t.Fatalf("overlapping ticks: %v", ticks)
+			}
+		}
+	}
+}
+
+func TestTimelineTitleAdaptsToCourseBlock(t *testing.T) {
+	renderer, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := newFaceCache(renderer.fonts)
+	for _, test := range []struct {
+		text          string
+		width, height float64
+		truncated     bool
+	}{
+		{"高等数学", 200, 58, false},
+		{"高等数学", 45, 58, false},
+		{"算法🙂实验", 70, 58, false},
+		{"分段\n课程", 80, 58, false},
+		{strings.Repeat("超长课程名🙂", 30), 35, 38, true},
+	} {
+		lines, size, lineHeight := timelineTitle(fc, test.text, test.width, test.height)
+		if size < timelineMinTitleFont || size > timelineMaxTitleFont || float64(len(lines))*lineHeight > test.height {
+			t.Fatalf("invalid title layout: lines=%v size=%d height=%f", lines, size, lineHeight)
+		}
+		for _, line := range lines {
+			if fc.measureText(line, size, true) > test.width {
+				t.Fatalf("line escaped block: %q", line)
+			}
+		}
+		text := strings.Join(lines, "")
+		if test.truncated != strings.Contains(text, "…") || (!test.truncated && text != strings.ReplaceAll(test.text, "\n", "")) {
+			t.Fatalf("lost/duplicated course text: %q => %v", test.text, lines)
+		}
+	}
+	_, wide, _ := timelineTitle(fc, "高等数学", 200, 58)
+	_, narrow, _ := timelineTitle(fc, "高等数学", 45, 58)
+	if wide <= narrow {
+		t.Fatalf("font did not adapt: wide=%d narrow=%d", wide, narrow)
+	}
+}
+
+func TestTimelineReferenceOutsideVisibleRangeIsHidden(t *testing.T) {
+	renderer, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := timelineFixture(1, 1, false)
+	day.Reference = day.Day.Add(12 * time.Hour)
+	img, _, err := renderer.TimelineCard(TimelineCardData{Timeline: day}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := timelineHeaderHeight; y < img.Bounds().Dy()-timelineFooterHeight; y++ {
+		for x := timelinePlotLeft; x < timelinePlotLeft+timelinePlotWidth; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if r>>8 > 180 && g>>8 < 120 && b>>8 < 120 {
+				t.Fatalf("out-of-range reference painted red at %d,%d", x, y)
+			}
+		}
+	}
+}
+
+func TestTimelineCourseTitleStaysInsideItsBlock(t *testing.T) {
+	renderer, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := timelineFixture(1, 2, false)
+	day.Reference = day.Day.Add(12 * time.Hour)
+	day.Members[0].Courses[0].End = day.Members[0].Courses[0].Start.Add(2 * time.Minute)
+	day.Members[0].Courses[0].Name = strings.Repeat("很长的课程名🙂", 25)
+	layout, err := LayoutTimeline(day, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := layout.Rows[0].Courses[0]
+	withTitle := renderer.DrawTimeline(TimelineCardData{Timeline: day}, layout)
+	day.Members[0].Courses[0].Name = ""
+	withoutLayout, err := LayoutTimeline(day, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutTitle := renderer.DrawTimeline(TimelineCardData{Timeline: day}, withoutLayout)
+	allowed := image.Rect(int(math.Round(block.X)), layout.Rows[0].Top+timelineRowPadding, int(math.Ceil(block.X+block.Width)), layout.Rows[0].Top+timelineRowPadding+timelineBarHeight)
+	different := 0
+	for y := 0; y < withTitle.Bounds().Dy(); y++ {
+		for x := 0; x < withTitle.Bounds().Dx(); x++ {
+			if withTitle.At(x, y) != withoutTitle.At(x, y) {
+				different++
+				if !image.Pt(x, y).In(allowed) {
+					t.Fatalf("course title escaped block or repeated outside it at %d,%d", x, y)
+				}
+			}
+		}
+	}
+	if different == 0 {
+		t.Fatal("narrow block did not draw any title pixels")
 	}
 }

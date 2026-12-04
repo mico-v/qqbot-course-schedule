@@ -213,6 +213,8 @@ docs/                        QQ 官方文档快照
 
 - `schedule/daytimeline.go` 使用 `GroupKey` / `GroupMemberKey`，输出完整的当天课程数据，不持有像素、字体或颜色。
 - `render/card_layout.go` 与 `render/timeline_layout.go` 先计算行高、冲突轨道和页界；绘制只分配单页画布（高度上限 2400px），不截断成员或课程。
+- 时间线在分页前基于全部成员的定时课程计算共享起止时间，非空时间段铺满绘图区；全天事件不扩大时间轴。课程名在块内按字素换行并自适应字号，无框外重复明细。
+- `bot/cardquery.go` 统一解析日期卡片请求并保留显式日期来源；`bot/cardui.go` 统一决定按钮显隐、视图/查看时间保留和分页策略。日卡与时间线共用，回调还原同一请求模型，发送层统一受 `Buttons` 能力开关控制。
 - `bot/timeline.go` 编排独立 `/时间课表`；原日卡与榜单保留已有发送链路。分页回调是无状态参数，不保存新的身份键或课表副本。
 - 全局成员查询复用一次批量读取的当前群课表及成员属性，仅对缺少事件的成员执行全局 resolver；缺少本地课表时所需的当前群标记最多额外加载一次。
 - 成员头像使用请求级总预算、进程级并发限制及同 QQ 下载合并；取消/超时不写入失败负缓存，内存缓存有容量上限。
@@ -402,13 +404,13 @@ ZIP、manifest、ICS 和 backup 工作流在 `internal/admin/transfer.go`。
 
 | 包 | 覆盖率 |
 | --- | ---: |
-| Go 总计 | 77.0% |
+| Go 总计 | 77.3% |
 | `internal/admin` | 75.7% |
-| `internal/bot` | 73.0% |
+| `internal/bot` | 73.2% |
 | `internal/config` | 94.3% |
-| `internal/qqapi` | 70.1% |
-| `internal/render` | 88.9% |
-| `internal/schedule` | 79.0% |
+| `internal/qqapi` | 71.3% |
+| `internal/render` | 89.6% |
+| `internal/schedule` | 79.1% |
 | `internal/server` | 77.6% |
 | `internal/store` | 66.8% |
 | `internal/timing` | 100.0% |
