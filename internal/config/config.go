@@ -28,6 +28,17 @@ const (
 // AllowedWebhookPorts lists the callback ports accepted by the QQ open platform.
 var AllowedWebhookPorts = []int{80, 443, 8080, 8443}
 
+// Event transport modes accepted by event_mode.
+const (
+	// EventModeWebhook receives events through the HTTP callback only.
+	EventModeWebhook = "webhook"
+	// EventModeWebSocket receives events through the gateway long connection only.
+	EventModeWebSocket = "websocket"
+	// EventModeBoth keeps the gateway connected and the callback mounted; the
+	// dispatcher deduplicates by event id.
+	EventModeBoth = "both"
+)
+
 // Config mirrors config.json.
 type Config struct {
 	Port          int    `json:"port"`
@@ -37,6 +48,9 @@ type Config struct {
 	Domain        string `json:"domain"`
 	TokenEndpoint string `json:"token_endpoint"`
 	PublicBaseURL string `json:"public_base_url"`
+	// EventMode selects the platform event transport: webhook (default),
+	// websocket, or both.
+	EventMode     string `json:"event_mode"`
 	Database      string `json:"database"`
 	DataDir       string `json:"data_dir"`
 	AdminPassword string `json:"admin_password"`
@@ -88,6 +102,9 @@ func (cfg *Config) applyDefaults() {
 	if cfg.WakeUpAndroidID == "" {
 		cfg.WakeUpAndroidID = DefaultWakeUpAndroidID
 	}
+	if cfg.EventMode == "" {
+		cfg.EventMode = EventModeWebhook
+	}
 }
 
 // Validate reports the first configuration problem, if any.
@@ -121,7 +138,33 @@ func (cfg *Config) Validate() error {
 	default:
 		return fmt.Errorf("log_level %q 无效，可选 debug/info/warn/error", cfg.LogLevel)
 	}
+	switch cfg.normalizedEventMode() {
+	case EventModeWebhook, EventModeWebSocket, EventModeBoth:
+	default:
+		return fmt.Errorf("event_mode %q 无效，可选 webhook/websocket/both", cfg.EventMode)
+	}
 	return nil
+}
+
+// normalizedEventMode treats an empty value as the default webhook mode so
+// configs built in tests without applyDefaults stay valid.
+func (cfg *Config) normalizedEventMode() string {
+	mode := strings.ToLower(strings.TrimSpace(cfg.EventMode))
+	if mode == "" {
+		return EventModeWebhook
+	}
+	return mode
+}
+
+// UsesWebhook reports whether the HTTP callback transport is enabled.
+func (cfg *Config) UsesWebhook() bool {
+	return cfg.normalizedEventMode() != EventModeWebSocket
+}
+
+// UsesWebSocket reports whether the WebSocket gateway transport is enabled.
+func (cfg *Config) UsesWebSocket() bool {
+	mode := cfg.normalizedEventMode()
+	return mode == EventModeWebSocket || mode == EventModeBoth
 }
 
 // PublicImageBase returns the public base URL without a trailing slash.

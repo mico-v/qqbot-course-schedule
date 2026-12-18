@@ -127,3 +127,36 @@ func TestLoopbackBindAllowsAnyPort(t *testing.T) {
 		t.Fatal("public bind with non-platform port should fail")
 	}
 }
+
+func TestLoadEventMode(t *testing.T) {
+	cfg, err := Load(writeTemp(t, `{"appid":"1","secret":"s"}`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.EventMode != EventModeWebhook {
+		t.Fatalf("default EventMode = %q, want %q", cfg.EventMode, EventModeWebhook)
+	}
+	if !cfg.UsesWebhook() || cfg.UsesWebSocket() {
+		t.Fatal("default mode should use webhook only")
+	}
+
+	ws, err := Load(writeTemp(t, `{"appid":"1","secret":"s","event_mode":"WebSocket"}`))
+	if err != nil {
+		t.Fatalf("Load websocket: %v", err)
+	}
+	if ws.UsesWebhook() || !ws.UsesWebSocket() {
+		t.Fatal("websocket mode should use the gateway only")
+	}
+
+	both, err := Load(writeTemp(t, `{"appid":"1","secret":"s","event_mode":"both"}`))
+	if err != nil {
+		t.Fatalf("Load both: %v", err)
+	}
+	if !both.UsesWebhook() || !both.UsesWebSocket() {
+		t.Fatal("both mode should enable webhook and websocket")
+	}
+
+	if _, err := Load(writeTemp(t, `{"appid":"1","secret":"s","event_mode":"carrier-pigeon"}`)); err == nil || !strings.Contains(err.Error(), "event_mode") {
+		t.Fatalf("invalid event_mode err = %v", err)
+	}
+}

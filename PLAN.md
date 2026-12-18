@@ -249,6 +249,7 @@ HTTP 错误统一包含 `error` 和 `code`；revision 冲突返回 409，失效 
 | 指令面板 | 仅 `scope=group` |
 | 自定义菜单 | 不在当前产品范围 |
 | Webhook 验签 | Ed25519 + `op=13` |
+| 事件接入 | `event_mode` 可选 `webhook` / `websocket` / `both`；WebSocket 订阅 `GROUP_AND_C2C_EVENT` + `INTERACTION` |
 
 平台限制：
 
@@ -311,3 +312,4 @@ Web 必须通过 lint、Vitest、typecheck、build 和 `web/dist` 一致性检�
 | D10 | 管理台和公开编辑共用 revision 语义 |
 | D11 | 不恢复主动推送 |
 | D12 | 不用文档记录已完成任务；历史由 Git 保存 |
+| D13 | 事件接入支持 WebSocket 网关长连接，与 Webhook 二选一或并存 |

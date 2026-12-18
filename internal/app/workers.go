@@ -45,5 +45,14 @@ func (a *App) startWorkers(parent context.Context) error {
 		}
 	}()
 
+	if a.gateway != nil {
+		a.workers.Add(1)
+		go func() {
+			defer a.workers.Done()
+			slog.Info("WebSocket 网关接入已启用", "mode", a.config.EventMode)
+			a.gateway.Run(ctx)
+		}()
+	}
+
 	return nil
 }

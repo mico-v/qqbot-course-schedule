@@ -79,8 +79,9 @@ cmd/bot
       → schedule.NewService
       → bot.Env / bot.Handler
       → webhook.Verify / webhook.Dispatcher
+      → gateway.New（`event_mode` 含 websocket 时）
       → gin router
-      → HTTP server + workers
+      → HTTP server + workers（含 WebSocket 网关连接）
 ```
 
 `cmd/bot` 只负责配置入口、日志级别、signal 和退出码。依赖构造、路由、worker、
@@ -95,6 +96,7 @@ cmd/bot ───────→ app
                    ├─→ schedule
                    ├─→ bot ───────────→ schedule
                    ├─→ webhook ───────→ bot
+                   ├─→ gateway ───────→ webhook（分发）+ qqapi（token）
                    ├─→ server ────────→ admin
                    ├─→ render
                    ├─→ qqapi
@@ -129,6 +131,7 @@ internal/
   admin/                     管理台、公开编辑、导入导出、备份
   bot/                       指令、群成员上下文、回复器、面板
   config/                    配置加载与校验
+  gateway/                   平台事件 WebSocket 长连接（Identify/心跳/Resume）
   qqapi/                    QQ API 客户端
   render/                    纯 Go 图片渲染
   schedule/                  领域模型、端口、课表/ICS/日期/榜单/标记

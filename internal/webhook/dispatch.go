@@ -59,11 +59,18 @@ func (d *Dispatcher) Handle(c *gin.Context) {
 
 	// Events are acknowledged immediately and processed asynchronously.
 	c.Status(http.StatusOK)
+	d.HandleEvent(payload)
+}
+
+// HandleEvent accepts one platform event payload from any transport (HTTP
+// callback or WebSocket gateway). Duplicate event ids are ignored so the same
+// event arriving on both transports is only handled once.
+func (d *Dispatcher) HandleEvent(payload Payload) {
 	if payload.Op != 0 || payload.T == "" {
 		return
 	}
 	if !d.markSeen(payload.ID) {
-		slog.Debug("webhook 重复事件已忽略", "event", payload.T, "id", shortID(payload.ID))
+		slog.Debug("重复事件已忽略", "event", payload.T, "id", shortID(payload.ID))
 		return
 	}
 	go d.process(payload)

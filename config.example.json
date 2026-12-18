@@ -5,6 +5,7 @@
   "secret": "请填写机器人 AppSecret",
   "domain": "https://api.bot.qq.com",
   "public_base_url": "https://kb.example.com",
+  "event_mode": "webhook",
   "database": "data/course_schedule.sqlite3",
   "data_dir": "data",
   "admin_password": "",

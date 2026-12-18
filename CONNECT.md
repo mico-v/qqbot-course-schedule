@@ -36,7 +36,26 @@ cloudflared tunnel --url http://127.0.0.1:18080
 
 单聊事件不需要订阅。即使平台推送 `C2C_MESSAGE_CREATE`，服务也只 ACK 并忽略。
 
-## 3. 回调
+## 3. 事件接入
+
+两种接入方式，由 `event_mode` 选择（默认 `webhook`）：
+
+- `webhook`：平台回调到公网 HTTPS 地址（下一节）。
+- `websocket`：服务主动连接平台网关，不需要公网回调地址或 HTTPS 域名。
+- `both`：两条同时开，重复事件按事件 id 去重。
+
+WebSocket 接入要点：
+
+- 服务先取 AccessToken，再调用 `GET /gateway` 取得 `wss://` 地址并建连。
+- 收到 Hello 后发 Identify：`intents = GROUP_AND_C2C_EVENT(1<<25) | INTERACTION(1<<26)`，
+  订阅 `GROUP_AT_MESSAGE_CREATE`、`GROUP_MESSAGE_CREATE` 与 `INTERACTION_CREATE`。
+- 心跳按 Hello 的 `heartbeat_interval` 发送；断线重连优先 Resume（携带 `session_id` 与 `seq`），
+  会话失效（op=9）则清空会话重新 Identify。
+- 同一个 AppID 只能有一条有效网关连接，不要在别处再连同一个机器人。
+- 图片与文件仍通过 `public_base_url` 的 `/images/*`、`/files/*` 供平台拉取；
+  该地址不可达时图片/文件发送会失败。
+
+## 3.1 回调（webhook 模式）
 
 回调地址：
 
@@ -70,6 +89,7 @@ go run ./cmd/bot
 | `port` | 默认 `18080`；直接对外时必须是 80/443/8080/8443 |
 | `appid` / `secret` | 平台凭据；`secret` 同时用于 Webhook 验签 |
 | `public_base_url` | 图片和文件对外 URL |
+| `event_mode` | `webhook`（默认）/ `websocket` / `both`，选择事件接入方式 |
 | `database` | SQLite 路径 |
 | `data_dir` | 图片、文件、头像与失败 ICS |
 | `admin_password` | 管理台密码；空值时仅 loopback 可访问 |
@@ -132,7 +152,7 @@ sqlite3 /opt/qqbot-course-schedule/data/course_schedule.sqlite3 \
 | --- | --- |
 | 平台保存回调失败 | 服务在线、域名/端口、op=13、反向代理 body |
 | Webhook 401 | `secret`、签名头、原始 body |
-| 群内无响应 | 机器人是否进群、是否 @、事件是否订阅 |
+| 群内无响应 | 机器人是否进群、是否 @、事件是否订阅；`event_mode` 为 `websocket` 时看日志「gateway 已就绪」 |
 | 图片发送失败 | `public_base_url`、`/images/*`、`/files/*` |
 | 管理台不可用 | `admin_password`、代理、loopback 限制 |
 | 导入失败 | ICS 编码/格式，查看 `data/failed_ics/` 和日志 |

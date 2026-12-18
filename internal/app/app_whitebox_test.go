@@ -70,3 +70,39 @@ func TestRunStopsCleanlyWhenContextIsCanceled(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 }
+
+func TestNewBuildsGatewayWhenWebSocketModeIsEnabled(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := config.Config{
+		Port:            0,
+		Bind:            "127.0.0.1",
+		AppID:           "app-id",
+		Secret:          "secret",
+		Domain:          config.DefaultDomain,
+		TokenEndpoint:   config.DefaultTokenEndpoint,
+		EventMode:       config.EventModeWebSocket,
+		Database:        filepath.Join(dataDir, "test.db"),
+		DataDir:         dataDir,
+		LogLevel:        config.DefaultLogLevel,
+		WakeUpAndroidID: config.DefaultWakeUpAndroidID,
+	}
+	application, err := New(cfg, "test")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(application.close)
+	if application.gateway == nil {
+		t.Fatal("websocket event_mode should build a gateway client")
+	}
+
+	webhookCfg := cfg
+	webhookCfg.EventMode = config.EventModeWebhook
+	webhookApp, err := New(webhookCfg, "test")
+	if err != nil {
+		t.Fatalf("New webhook: %v", err)
+	}
+	t.Cleanup(webhookApp.close)
+	if webhookApp.gateway != nil {
+		t.Fatal("webhook event_mode should not build a gateway client")
+	}
+}

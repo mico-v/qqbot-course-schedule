@@ -47,7 +47,7 @@ $EDITOR config.json
 go run ./cmd/bot
 ```
 
-默认监听 `127.0.0.1:18080`，Webhook 路径 `/webhook`。
+默认监听 `127.0.0.1:18080`，Webhook 路径 `/webhook`；`event_mode` 设为 `websocket` 时改由长连接接收平台事件，不需要公网回调。
 
 ```bash
 curl -s http://127.0.0.1:18080/healthz

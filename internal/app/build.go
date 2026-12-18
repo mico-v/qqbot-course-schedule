@@ -8,6 +8,7 @@ import (
 
 	"github.com/mico-v/qqbot-course-schedule/internal/admin"
 	"github.com/mico-v/qqbot-course-schedule/internal/bot"
+	"github.com/mico-v/qqbot-course-schedule/internal/gateway"
 	"github.com/mico-v/qqbot-course-schedule/internal/qqapi"
 	"github.com/mico-v/qqbot-course-schedule/internal/render"
 	"github.com/mico-v/qqbot-course-schedule/internal/schedule"
@@ -35,6 +36,9 @@ func (a *App) build() error {
 	verify, err := webhook.Verify(a.config.Secret)
 	if err != nil {
 		return fmt.Errorf("初始化 webhook 签名校验失败: %w", err)
+	}
+	if a.config.UsesWebSocket() {
+		a.gateway = gateway.New(&a.config, client, dispatcher)
 	}
 	adminService := admin.NewService(domain, a.store)
 	router := a.routes(verify, dispatcher, adminService)

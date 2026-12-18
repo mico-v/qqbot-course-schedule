@@ -207,6 +207,7 @@ admin 包内不得 import gin/sqlite/render/store
 | `domain` | string | | `https://api.bot.qq.com` | API 域名，可配置 |
 | `token_endpoint` | string | | `https://bots.qq.com/app/getAppAccessToken` | 取 Token 地址 |
 | `public_base_url` | string | | — | 对外 HTTPS 地址，用于图床与分享链接 |
+| `event_mode` | string | | `webhook` | 平台事件接入方式：`webhook`（回调）/ `websocket`（长连接，不需要公网回调）/ `both`（两条同时开，按事件 id 去重） |
 | `database` | string | | `data/course_schedule.sqlite3` | SQLite 路径 |
 | `admin_password` | string | | 空 | 管理台密码；空时仅本机可访问 |
 | `buttons` | bool | | false | 卡片按钮（markdown+keyboard）；官方为内邀能力，默认关闭 |
@@ -235,6 +236,11 @@ admin 包内不得 import gin/sqlite/render/store
    - 群成员事件（如平台开放）
 4. 保存时平台会发送 `op=13` 验证请求，服务必须正确回包（见 5.3）。
 5. 沙箱环境用于联调，正式环境需发布并配置 IP 白名单（如有）。
+
+没有公网回调地址时改用 WebSocket 接入：把 `event_mode` 设为 `websocket`（或 `both`），服务启动后主动连接
+平台网关（`GET /gateway` + `wss`），以 `GROUP_AND_C2C_EVENT`（1<<25）与 `INTERACTION`（1<<26）两个 intents 鉴权，
+自动心跳与 Resume；管理台可以保留回调地址（只有平台双推时才需要去重）。「开发设置 → 回调配置」中未配置回调也可以使用
+WebSocket，但需要在平台上对同一 AppID 勾选对应的群事件权限。同一 AppID 只应保持一条有效网关连接。
 
 ### 5.2 本地联调
 

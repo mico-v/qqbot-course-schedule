@@ -12,6 +12,7 @@ import (
 
 	"github.com/mico-v/qqbot-course-schedule/internal/bot"
 	"github.com/mico-v/qqbot-course-schedule/internal/config"
+	"github.com/mico-v/qqbot-course-schedule/internal/gateway"
 	"github.com/mico-v/qqbot-course-schedule/internal/render"
 	"github.com/mico-v/qqbot-course-schedule/internal/store"
 )
@@ -26,6 +27,7 @@ type App struct {
 	renderer   *render.Renderer
 	env        *bot.Env
 	handler    *bot.Handler
+	gateway    *gateway.Client
 	httpServer *http.Server
 
 	workers      sync.WaitGroup
