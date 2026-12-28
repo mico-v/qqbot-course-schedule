@@ -231,9 +231,9 @@ func resolveUploadParts(prepared uploadPrepareResponse, fileSize int64) ([]resol
 	})
 	resolved := make([]resolvedUploadPart, 0, len(rawParts))
 	var offset int64
-	for expected, raw := range rawParts {
-		if raw.Index != expected {
-			return nil, fmt.Errorf("预上传响应分片序号不连续: got %d, want %d", raw.Index, expected)
+	for position, raw := range rawParts {
+		if raw.Index < 0 || (position > 0 && raw.Index <= rawParts[position-1].Index) {
+			return nil, fmt.Errorf("预上传响应分片序号无效: %d", raw.Index)
 		}
 		if strings.TrimSpace(raw.PresignedURL) == "" {
 			return nil, fmt.Errorf("预上传响应缺少分片 %d 的上传地址", raw.Index)

@@ -378,7 +378,7 @@ msg.Keyboard(kb)
 | Markdown | `msg_type=2`，`markdown.content`；图片用公网 URL（`![alt #Wpx #Hpx](url)`） |
 | 图片/文件 | 本地文件分片上传拿 `file_info`，再 `msg_type=7` |
 | 上传方式 | 群聊调用 `upload_prepare` → 分片 PUT → `upload_part_finish` → `/files` 合并；不依赖公网 URL |
-| 注意 | 群接口上传的 `file_info` 只能用于群消息，不能使用单聊上传接口；>20MB 图片会被降级为文件 |
+| 注意 | `upload_part_finish` 必须回传预上传响应的原始 `index`（线上从 1 开始，不能假定从 0 开始）；群接口上传的 `file_info` 只能用于群消息；>20MB 图片会被降级为文件 |
 
 禁止使用未在官方文档出现的 `file_data` 字段（历史实现依赖此字段，已失效）。
 无 `public_base_url` 时，带说明/按钮的卡片跳过 Markdown 图片并直接走本地图片分片上传；

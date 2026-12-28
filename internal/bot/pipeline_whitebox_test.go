@@ -118,7 +118,7 @@ func (f *fakeQQ) handler() http.Handler {
 			"upload_id":  "upload-1",
 			"block_size": fileSize,
 			"parts": []map[string]any{{
-				"index":         0,
+				"index":         1,
 				"presigned_url": "http://" + r.Host + "/upload/GROUP/0",
 				"block_size":    fileSize,
 			}},
@@ -335,7 +335,8 @@ func TestImportThenDayCardPipeline(t *testing.T) {
 	if len(fake.partBodies) != 1 || len(fake.partBodies[0]) < 2 || fake.partBodies[0][0] != 0xff || fake.partBodies[0][1] != 0xd8 {
 		t.Fatalf("part bodies do not contain a JPEG: %d", len(fake.partBodies))
 	}
-	if len(fake.partFinishes) != 1 || fake.partFinishes[0]["upload_id"] != "upload-1" {
+	if len(fake.partFinishes) != 1 || fake.partFinishes[0]["upload_id"] != "upload-1" ||
+		fake.partFinishes[0]["part_index"] != float64(1) {
 		t.Fatalf("part finishes = %+v", fake.partFinishes)
 	}
 

@@ -47,14 +47,14 @@ func TestGroupImageChunkedUploadRetriesAndVerifiesParts(t *testing.T) {
 				"upload_id":  "upload-1",
 				"block_size": 4,
 				"parts": []map[string]any{
-					{"index": 0, "presigned_url": "http://" + r.Host + "/upload/part-0", "block_size": 4},
 					{"index": 1, "presigned_url": "http://" + r.Host + "/upload/part-1", "block_size": 4},
-					{"index": 2, "presigned_url": "http://" + r.Host + "/upload/part-2", "block_size": 2},
+					{"index": 2, "presigned_url": "http://" + r.Host + "/upload/part-2", "block_size": 4},
+					{"index": 3, "presigned_url": "http://" + r.Host + "/upload/part-3", "block_size": 2},
 				},
 				"upload_config": map[string]any{"concurrency": 1, "retry_timeout": 1, "retry_delay": 0},
 			})
 		case strings.HasPrefix(r.URL.Path, "/upload/part-"):
-			if r.URL.Path == "/upload/part-0" && partZero.Add(1) == 1 {
+			if r.URL.Path == "/upload/part-1" && partZero.Add(1) == 1 {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				_ = json.NewEncoder(w).Encode(map[string]string{"message": "retry"})
 				return
@@ -122,14 +122,14 @@ func TestGroupImageChunkedUploadRetriesAndVerifiesParts(t *testing.T) {
 	if partZero.Load() != 2 {
 		t.Fatalf("part zero attempts = %d, want 2", partZero.Load())
 	}
-	if string(chunks["/upload/part-0"]) != "0123" || string(chunks["/upload/part-1"]) != "4567" || string(chunks["/upload/part-2"]) != "89" {
+	if string(chunks["/upload/part-1"]) != "0123" || string(chunks["/upload/part-2"]) != "4567" || string(chunks["/upload/part-3"]) != "89" {
 		t.Fatalf("chunks = %#v", chunks)
 	}
 	if len(finishes) != 3 {
 		t.Fatalf("part finishes = %d, want 3", len(finishes))
 	}
 	for index, finish := range finishes {
-		if finish["upload_id"] != "upload-1" || finish["part_index"] != float64(index) {
+		if finish["upload_id"] != "upload-1" || finish["part_index"] != float64(index+1) {
 			t.Fatalf("finish[%d] = %#v", index, finish)
 		}
 	}
@@ -153,7 +153,7 @@ func TestGroupUploadRejectsMismatchedPrepareParts(t *testing.T) {
 				"upload_id":  "upload-1",
 				"block_size": "3",
 				"parts": []map[string]any{{
-					"index":         0,
+					"index":         1,
 					"presigned_url": "http://" + r.Host + "/upload/part-0",
 					"block_size":    "3",
 				}},

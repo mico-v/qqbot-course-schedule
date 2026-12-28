@@ -45,7 +45,7 @@ func TestClientMessageMediaMenuAndRetry(t *testing.T) {
 				"upload_id":  "upload-1",
 				"block_size": fileSize,
 				"parts": []map[string]any{{
-					"index":         0,
+					"index":         1,
 					"presigned_url": "http://" + r.Host + "/upload/G1/0",
 					"block_size":    fileSize,
 				}},
