@@ -35,7 +35,7 @@ go run ./cmd/bot
 
 ```
 启动 qqbot-course-schedule version=...
-webhook 监听中 addr=127.0.0.1:18080 path=/webhook
+HTTP 服务监听中 addr=127.0.0.1:18080 event_mode=webhook webhook_route=true websocket_gateway=false
 指令面板同步完成 created=... updated=...
 ```
 
@@ -207,7 +207,7 @@ admin 包内不得 import gin/sqlite/render/store
 | `domain` | string | | `https://api.bot.qq.com` | API 域名，可配置 |
 | `token_endpoint` | string | | `https://bots.qq.com/app/getAppAccessToken` | 取 Token 地址 |
 | `public_base_url` | string | | — | 对外 HTTPS 地址，用于图床与分享链接 |
-| `event_mode` | string | | `webhook` | 平台事件接入方式：`webhook`（回调）/ `websocket`（长连接，不需要公网回调）/ `both`（两条同时开，按事件 id 去重） |
+| `event_mode` | string | | `webhook` | 平台事件接入方式：`webhook`（回调）/ `websocket`（长连接，不需要公网回调，且不挂载 `/webhook`）/ `both`（两条同时开，按事件 id 去重） |
 | `database` | string | | `data/course_schedule.sqlite3` | SQLite 路径 |
 | `admin_password` | string | | 空 | 管理台密码；空时仅本机可访问 |
 | `buttons` | bool | | false | 卡片按钮（markdown+keyboard）；官方为内邀能力，默认关闭 |

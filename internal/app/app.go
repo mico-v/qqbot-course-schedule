@@ -77,7 +77,13 @@ func (a *App) Run(ctx context.Context) error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("webhook 监听中", "addr", a.httpServer.Addr, "path", "/webhook")
+		slog.Info(
+			"HTTP 服务监听中",
+			"addr", a.httpServer.Addr,
+			"event_mode", a.config.EventMode,
+			"webhook_route", a.config.UsesWebhook(),
+			"websocket_gateway", a.config.UsesWebSocket(),
+		)
 		if err := a.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}

@@ -106,3 +106,46 @@ func TestNewBuildsGatewayWhenWebSocketModeIsEnabled(t *testing.T) {
 		t.Fatal("webhook event_mode should not build a gateway client")
 	}
 }
+
+func TestEventModeControlsWebhookRoute(t *testing.T) {
+	tests := []struct {
+		name       string
+		eventMode  string
+		wantStatus int
+	}{
+		{name: "webhook", eventMode: config.EventModeWebhook, wantStatus: http.StatusUnauthorized},
+		{name: "websocket", eventMode: config.EventModeWebSocket, wantStatus: http.StatusNotFound},
+		{name: "both", eventMode: config.EventModeBoth, wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			cfg := config.Config{
+				Port:            0,
+				Bind:            "127.0.0.1",
+				AppID:           "app-id",
+				Secret:          "secret",
+				Domain:          config.DefaultDomain,
+				TokenEndpoint:   config.DefaultTokenEndpoint,
+				EventMode:       tt.eventMode,
+				Database:        filepath.Join(dataDir, "test.db"),
+				DataDir:         dataDir,
+				LogLevel:        config.DefaultLogLevel,
+				WakeUpAndroidID: config.DefaultWakeUpAndroidID,
+			}
+			application, err := New(cfg, "test")
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			t.Cleanup(application.close)
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/webhook", nil)
+			application.httpServer.Handler.ServeHTTP(recorder, request)
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf("POST /webhook = %d, want %d", recorder.Code, tt.wantStatus)
+			}
+		})
+	}
+}

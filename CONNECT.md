@@ -41,8 +41,12 @@ cloudflared tunnel --url http://127.0.0.1:18080
 两种接入方式，由 `event_mode` 选择（默认 `webhook`）：
 
 - `webhook`：平台回调到公网 HTTPS 地址（下一节）。
-- `websocket`：服务主动连接平台网关，不需要公网回调地址或 HTTPS 域名。
+- `websocket`：服务主动连接平台网关，不需要公网回调地址；图片和文件仍依赖
+  `public_base_url` 对应的可达 HTTPS 地址。
 - `both`：两条同时开，重复事件按事件 id 去重。
+
+只有 `webhook` 和 `both` 会挂载 `/webhook`；纯 `websocket` 模式访问 `/webhook`
+返回 404。
 
 WebSocket 接入要点：
 

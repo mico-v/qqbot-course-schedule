@@ -21,7 +21,9 @@ func (a *App) routes(
 	router.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "version": a.version})
 	})
-	router.POST("/webhook", verify, dispatcher.Handle)
+	if a.config.UsesWebhook() {
+		router.POST("/webhook", verify, dispatcher.Handle)
+	}
 	server.RegisterImages(router, a.env.ImagesDir)
 	server.RegisterFiles(router, a.env.FilesDir)
 	server.RegisterAdmin(router, adminService, a.config.AdminPassword)

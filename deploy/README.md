@@ -73,13 +73,16 @@ ssh <host> 'caddy validate --config /etc/caddy/Caddyfile && systemctl reload cad
 # 验证
 ssh <host> 'curl -s 127.0.0.1:18080/healthz'
 curl -s https://<你的域名>/healthz
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<你的域名>/webhook -d '{}'   # 期望 401
+# event_mode 为 webhook/both 时期望 401；为纯 websocket 时期望 404
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<你的域名>/webhook -d '{}'
 ```
 
 ## 配置要点
 
 - `bind=127.0.0.1`、`port=18080`：不直接对外，回环监听时端口不受平台 80/443/8080/8443 限制。
-- 平台回调填 `https://<你的域名>/webhook`（Caddy 443，符合平台要求）。
+- `event_mode=websocket` 时服务主动连接平台网关，`/webhook` 返回 404；
+  `event_mode=webhook` 或 `both` 时，平台回调填 `https://<你的域名>/webhook`
+  （Caddy 443，符合平台要求）。
 - `public_base_url` 填最终对外地址，卡片图片和导出文件依赖它。
 
 ## 运维

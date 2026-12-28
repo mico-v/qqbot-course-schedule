@@ -249,7 +249,7 @@ HTTP 错误统一包含 `error` 和 `code`；revision 冲突返回 409，失效 
 | 指令面板 | 仅 `scope=group` |
 | 自定义菜单 | 不在当前产品范围 |
 | Webhook 验签 | Ed25519 + `op=13` |
-| 事件接入 | `event_mode` 可选 `webhook` / `websocket` / `both`；WebSocket 订阅 `GROUP_AND_C2C_EVENT` + `INTERACTION` |
+| 事件接入 | `event_mode` 可选 `webhook` / `websocket` / `both`；WebSocket 订阅 `GROUP_AND_C2C_EVENT` + `INTERACTION`；仅 `webhook`/`both` 挂载 `/webhook` |
 
 平台限制：
 

@@ -80,7 +80,7 @@ cmd/bot
       → bot.Env / bot.Handler
       → webhook.Verify / webhook.Dispatcher
       → gateway.New（`event_mode` 含 websocket 时）
-      → gin router
+      → gin router（`event_mode` 含 webhook 时挂载 `/webhook`）
       → HTTP server + workers（含 WebSocket 网关连接）
 ```
 
@@ -356,7 +356,7 @@ HTTP 响应同时包含 `error` 和稳定 `code`。客户端不应解析 SQL、�
 ### 7.1 群消息
 
 ```text
-POST /webhook
+POST /webhook（仅 event_mode 含 webhook 时挂载）
   → Ed25519 verify
   → dispatcher ACK 200
   → payload mapper
@@ -369,6 +369,8 @@ POST /webhook
 ```
 
 Webhook 先 ACK，再创建带超时的 context 异步处理。重复事件按平台事件 ID 去重。
+WebSocket 网关帧直接进入同一 `Dispatcher.HandleEvent`，不经过 HTTP/验签边界；
+`event_mode=websocket` 时 `/webhook` 不挂载。
 
 ### 7.2 管理台
 
