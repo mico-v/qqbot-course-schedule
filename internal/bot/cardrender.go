@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"path/filepath"
 	"time"
 
 	"github.com/mico-v/qqbot-course-schedule/internal/render"
@@ -154,5 +155,12 @@ func (e *Env) finishRenderedCard(ctx context.Context, r *Replier, start time.Tim
 		r.markRender(start)
 	}
 	bounds := img.Bounds()
-	return RenderedCard{URL: e.PublicImageURL(name), Width: bounds.Dx(), Height: bounds.Dy(), Page: page.Page, Pages: page.Pages}, true, nil
+	return RenderedCard{
+		Path:   filepath.Join(e.ImagesDirectory(), name),
+		URL:    e.PublicImageURL(name),
+		Width:  bounds.Dx(),
+		Height: bounds.Dy(),
+		Page:   page.Page,
+		Pages:  page.Pages,
+	}, true, nil
 }

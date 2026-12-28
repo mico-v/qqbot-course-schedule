@@ -19,7 +19,7 @@ func TestFinishRenderedCardSharesDirectoryPageAndTiming(t *testing.T) {
 	r := NewReplier(&Inbound{}, nil)
 	img := image.NewRGBA(image.Rect(0, 0, 80, 40))
 	card, ok, err := env.finishRenderedCard(context.Background(), r, time.Now().Add(-time.Second), "sample", render.PageInfo{Page: 2, Pages: 3}, func() image.Image { return img })
-	if err != nil || !ok || card.Width != 80 || card.Height != 40 || card.Page != 2 || card.Pages != 3 || !strings.HasPrefix(card.URL, env.PublicBaseURL+"/images/sample_") || r.Stats().RenderMS < 1000 {
+	if err != nil || !ok || card.Path == "" || card.Width != 80 || card.Height != 40 || card.Page != 2 || card.Pages != 3 || !strings.HasPrefix(card.URL, env.PublicBaseURL+"/images/sample_") || r.Stats().RenderMS < 1000 {
 		t.Fatalf("card=%+v ok=%v err=%v stats=%+v", card, ok, err, r.Stats())
 	}
 	files, err := filepath.Glob(filepath.Join(env.DataDir, "images", "sample_*.jpg"))
@@ -34,6 +34,12 @@ func TestFinishRenderedCardSharesDirectoryPageAndTiming(t *testing.T) {
 	config, err := jpeg.DecodeConfig(file)
 	if err != nil || config.Width != 80 || config.Height != 40 {
 		t.Fatalf("config=%+v err=%v", config, err)
+	}
+
+	env.PublicBaseURL = ""
+	domainless, ok, err := env.finishRenderedCard(context.Background(), nil, time.Now(), "sample", render.PageInfo{Page: 1, Pages: 1}, func() image.Image { return img })
+	if err != nil || !ok || domainless.Path == "" || domainless.URL != "" {
+		t.Fatalf("domainless card=%+v ok=%v err=%v", domainless, ok, err)
 	}
 }
 

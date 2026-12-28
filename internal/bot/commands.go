@@ -307,11 +307,11 @@ func (h *Handler) handleExportCommand(ctx context.Context, in *Inbound, r *Repli
 	if content == "" {
 		content = schedule.SerializeScheduleICS(member.Events, "", member.Name)
 	}
-	url, err := env.SavePublicFile(content, ".ics")
+	path, err := env.SaveFile(content, ".ics")
 	if err != nil {
 		return r.Reply(ctx, "导出失败："+err.Error())
 	}
-	return r.ReplyFile(ctx, url, exportFileName(member.Name))
+	return r.ReplyFile(ctx, path, exportFileName(member.Name))
 }
 
 func (h *Handler) handleBindQQ(ctx context.Context, in *Inbound, r *Replier) error {

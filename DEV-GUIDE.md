@@ -72,7 +72,8 @@ qqbot-course-schedule/
 │   ├── qqapi/                   # 官方 API 客户端（自研，不用 botgo）
 │   │   ├── client.go            #   Token 缓存刷新、请求、重试、flexInt
 │   │   ├── message.go           #   文本/markdown（msg_id / event_id 两种被动回复）
-│   │   ├── media.go             #   富媒体 URL 上传（业务只使用群接口）
+│   │   ├── media.go             #   群富媒体发送接口
+│   │   ├── upload.go            #   本地文件校验、预上传、分片 PUT/确认与合并
 │   │   ├── keyboard.go          #   内联键盘 DTO（内邀能力）
 │   │   ├── menu.go              #   自定义菜单 /v2/menu
 │   │   ├── panel.go             #   指令面板 /v2/panels
@@ -206,7 +207,7 @@ admin 包内不得 import gin/sqlite/render/store
 | `secret` | string | ✅ | — | AppSecret，同时用于 Webhook 验签密钥派生 |
 | `domain` | string | | `https://api.bot.qq.com` | API 域名，可配置 |
 | `token_endpoint` | string | | `https://bots.qq.com/app/getAppAccessToken` | 取 Token 地址 |
-| `public_base_url` | string | | — | 对外 HTTPS 地址，用于图床与分享链接 |
+| `public_base_url` | string | | — | 可选对外 HTTPS 地址，用于公开编辑链接和 Markdown 图片嵌入；群图片/文件分片上传不依赖它 |
 | `event_mode` | string | | `webhook` | 平台事件接入方式：`webhook`（回调）/ `websocket`（长连接，不需要公网回调，且不挂载 `/webhook`）/ `both`（两条同时开，按事件 id 去重） |
 | `database` | string | | `data/course_schedule.sqlite3` | SQLite 路径 |
 | `admin_password` | string | | 空 | 管理台密码；空时仅本机可访问 |
@@ -375,11 +376,13 @@ msg.Keyboard(kb)
 | --- | --- |
 | 文本 | `msg_type=0`，`content` |
 | Markdown | `msg_type=2`，`markdown.content`；图片用公网 URL（`![alt #Wpx #Hpx](url)`） |
-| 图片/文件 | 先上传拿 `file_info`，再 `msg_type=7` |
-| 上传方式 | **已定：公网 URL 上传**（配合 `public_base_url` 图床）；不实现分片上传 |
+| 图片/文件 | 本地文件分片上传拿 `file_info`，再 `msg_type=7` |
+| 上传方式 | 群聊调用 `upload_prepare` → 分片 PUT → `upload_part_finish` → `/files` 合并；不依赖公网 URL |
 | 注意 | 群接口上传的 `file_info` 只能用于群消息，不能使用单聊上传接口；>20MB 图片会被降级为文件 |
 
 禁止使用未在官方文档出现的 `file_data` 字段（历史实现依赖此字段，已失效）。
+无 `public_base_url` 时，带说明/按钮的卡片跳过 Markdown 图片并直接走本地图片分片上传；
+公开编辑链接和 Markdown 图片仍需可达的公网入口。
 
 ### 6.6 Web 管理台
 
@@ -655,7 +658,8 @@ bot.example.com {
 运维要点：
 
 - 回调必须 HTTPS 且端口合规；证书自动续期。
-- 图床 `public_base_url` 指向反代下的 `/images/`，图片只读、不可枚举（随机文件名）。
+- 卡片和导出文件按本地文件分片上传，不依赖公网图床；如配置 `public_base_url`，
+  反代下的 `/images/`、`/files/` 仍可用于 Markdown 图片和旧的公开链接。
 - 备份：每日 `sqlite3 data/course_schedule.sqlite3 ".backup 'backup/xxx.db'"`；备份前无需停服。
 - 清理：`data/images` 24h TTL 在启动时和每小时由可取消 worker 分批清理；`data/avatars` 缓存机器人与自愿绑定 QQ 的成员头像。
 - 升级：替换二进制 + `systemctl restart`；schema 迁移在启动时自动执行。
@@ -691,7 +695,7 @@ docs(plan): 补充 ICS 导入失败排查说明
 | 同一 `msg_id` 回复 5 条后失败 | 被动回复上限 | 合并消息；多余内容走主动或按钮 |
 | `40034105 主动消息发送失败，无权限` | 群未开启消息接收 | 记录并提示管理员在机器人资料页开启 |
 | 事件重复收到 | 平台为保证可达会重复推送 | 按 `payload.id` 幂等 |
-| 图片发送失败 | 用了未文档化的 `file_data` | 改用 URL 上传或分片上传 |
+| 图片发送失败 | 预上传、分片 PUT、分片确认或合并失败 | 查看 `qqapi` 错误码；使用 Markdown 图片时再检查 `public_base_url` |
 | 群成员列表 403/不可用 | 内邀能力 | 降级：只列出已互动/已建档成员 |
 | SQLite `database is locked` | 多连接并发写 | 保持 `MaxOpenConns(1)`，事务短小 |
 | 中文显示为方框 | 字体缺失 | 确认 `assets/fonts` 被 `embed` 且路径正确 |

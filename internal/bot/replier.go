@@ -292,8 +292,8 @@ func (r *Replier) sendMarkdown(ctx context.Context, content string, keyboard *qq
 	return err
 }
 
-// ReplyImage sends a passive image message from a public URL.
-func (r *Replier) ReplyImage(ctx context.Context, imageURL string) error {
+// ReplyImage uploads and sends a passive image message from a local file.
+func (r *Replier) ReplyImage(ctx context.Context, imagePath string) error {
 	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
@@ -306,19 +306,10 @@ func (r *Replier) ReplyImage(ctx context.Context, imageURL string) error {
 			return errors.New("群消息缺少 group_openid")
 		}
 		if in.MsgID == "" && in.EventID != "" {
-			err = r.Client.SendGroupImageEvent(ctx, in.GroupOpenID, imageURL, in.EventID)
+			err = r.Client.SendGroupImageEvent(ctx, in.GroupOpenID, imagePath, in.EventID)
 			break
 		}
-		err = r.Client.SendGroupImage(ctx, in.GroupOpenID, imageURL, in.MsgID, seq)
-	case OriginPrivate:
-		if in.UserOpenID == "" {
-			return errors.New("单聊消息缺少 user_openid")
-		}
-		if in.MsgID == "" && in.EventID != "" {
-			err = r.Client.SendC2CImageEvent(ctx, in.UserOpenID, imageURL, in.EventID)
-			break
-		}
-		err = r.Client.SendC2CImage(ctx, in.UserOpenID, imageURL, in.MsgID, seq)
+		err = r.Client.SendGroupImage(ctx, in.GroupOpenID, imagePath, in.MsgID, seq)
 	default:
 		return fmt.Errorf("未知消息来源 %q", in.Origin)
 	}
@@ -326,8 +317,8 @@ func (r *Replier) ReplyImage(ctx context.Context, imageURL string) error {
 	return err
 }
 
-// ReplyFile sends a passive file message from a public URL.
-func (r *Replier) ReplyFile(ctx context.Context, fileURL, fileName string) error {
+// ReplyFile uploads and sends a passive file message from a local file.
+func (r *Replier) ReplyFile(ctx context.Context, filePath, fileName string) error {
 	seq, err := r.nextReplySeq(ctx)
 	if err != nil {
 		return err
@@ -339,12 +330,7 @@ func (r *Replier) ReplyFile(ctx context.Context, fileURL, fileName string) error
 		if in.GroupOpenID == "" {
 			return errors.New("群消息缺少 group_openid")
 		}
-		err = r.Client.SendGroupFile(ctx, in.GroupOpenID, fileURL, fileName, in.MsgID, seq)
-	case OriginPrivate:
-		if in.UserOpenID == "" {
-			return errors.New("单聊消息缺少 user_openid")
-		}
-		err = r.Client.SendC2CFile(ctx, in.UserOpenID, fileURL, fileName, in.MsgID, seq)
+		err = r.Client.SendGroupFile(ctx, in.GroupOpenID, filePath, fileName, in.MsgID, seq)
 	default:
 		return fmt.Errorf("未知消息来源 %q", in.Origin)
 	}

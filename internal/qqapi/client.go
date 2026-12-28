@@ -22,14 +22,16 @@ import (
 const (
 	tokenRefreshMargin = 50 * time.Second
 	defaultTimeout     = 10 * time.Second
+	mediaUploadTimeout = 60 * time.Second
 	maxResponseBytes   = 1 << 20 // 1 MiB
 	maxAttempts        = 3
 )
 
 // Client talks to the QQ open platform on behalf of one bot application.
 type Client struct {
-	cfg  *config.Config
-	http *http.Client
+	cfg       *config.Config
+	http      *http.Client
+	mediaHTTP *http.Client
 
 	mu       sync.RWMutex
 	token    string
@@ -39,8 +41,9 @@ type Client struct {
 // New returns a client using the given configuration.
 func New(cfg *config.Config) *Client {
 	return &Client{
-		cfg:  cfg,
-		http: &http.Client{Timeout: defaultTimeout},
+		cfg:       cfg,
+		http:      &http.Client{Timeout: defaultTimeout},
+		mediaHTTP: &http.Client{Timeout: mediaUploadTimeout},
 	}
 }
 

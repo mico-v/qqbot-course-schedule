@@ -5,12 +5,23 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/mico-v/qqbot-course-schedule/internal/schedule"
 )
+
+func testCardFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "card.jpg")
+	if err := os.WriteFile(path, []byte{0xff, 0xd8, 0xff, 0xd9}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 func TestSharedMarkdownDowngradePreservesContentAndFinalStats(t *testing.T) {
 	for _, kind := range []string{"card", "list"} {
@@ -30,7 +41,12 @@ func TestSharedMarkdownDowngradePreservesContentAndFinalStats(t *testing.T) {
 					keyboard := viewNavigationKeyboard("day", "2026-09-17", env.now(), in.UserOpenID)
 					var err error
 					if kind == "card" {
-						err = env.SendCardWithText(context.Background(), in, r, RenderedCard{URL: "https://cards.example.com/images/test.jpg", Width: 1440, Height: 600}, keyboard, "2026-09-17 的课表：")
+						err = env.SendCardWithText(context.Background(), in, r, RenderedCard{
+							Path:   testCardFile(t),
+							URL:    "https://cards.example.com/images/test.jpg",
+							Width:  1440,
+							Height: 600,
+						}, keyboard, "2026-09-17 的课表：")
 					} else {
 						err = env.SendDayMarkdownWithKeyboard(context.Background(), in, r, "2026-09-17 的课表：\n**课程列表**", keyboard)
 					}
@@ -115,7 +131,10 @@ func TestSendPipelinesStopBeforeCanceledOrExhaustedAttempts(t *testing.T) {
 			keyboard := viewNavigationKeyboard("day", "2026-09-17", env.now(), in.UserOpenID)
 			var err error
 			if kind == "card" {
-				err = env.SendCardWithText(ctx, in, r, RenderedCard{URL: "https://cards.example.com/images/test.jpg"}, keyboard, "日期说明")
+				err = env.SendCardWithText(ctx, in, r, RenderedCard{
+					Path: testCardFile(t),
+					URL:  "https://cards.example.com/images/test.jpg",
+				}, keyboard, "日期说明")
 			} else {
 				err = env.SendDayMarkdownWithKeyboard(ctx, in, r, "**课程**", keyboard)
 			}
@@ -154,7 +173,10 @@ func TestCanceledSendNeverStartsMarkdownDowngrade(t *testing.T) {
 	t.Cleanup(api.Close)
 	env, in := newTestEnv(t, fake, api.URL)
 	env.Buttons = true
-	err := env.SendCardWithText(ctx, in, NewReplier(in, env.Client), RenderedCard{URL: "https://cards.example.com/images/test.jpg"}, viewNavigationKeyboard("day", "2026-09-17", env.now(), in.UserOpenID), "日期说明")
+	err := env.SendCardWithText(ctx, in, NewReplier(in, env.Client), RenderedCard{
+		Path: testCardFile(t),
+		URL:  "https://cards.example.com/images/test.jpg",
+	}, viewNavigationKeyboard("day", "2026-09-17", env.now(), in.UserOpenID), "日期说明")
 	if err == nil || ctx.Err() == nil || attempts.Load() != 1 {
 		t.Fatalf("err=%v attempts=%d", err, attempts.Load())
 	}
@@ -173,6 +195,33 @@ func TestFallbackStopsOnWrappedTerminalErrors(t *testing.T) {
 	}
 }
 
+func TestCardWithoutPublicURLUploadsLocalFile(t *testing.T) {
+	fake := newFakeQQ()
+	api := httptest.NewServer(fake.handler())
+	t.Cleanup(api.Close)
+	env, in := newTestEnv(t, fake, api.URL)
+	env.PublicBaseURL = ""
+	env.Buttons = true
+	card := RenderedCard{
+		Path:   testCardFile(t),
+		Width:  1240,
+		Height: 928,
+	}
+	keyboard := viewNavigationKeyboard("day", "2026-09-17", env.now(), in.UserOpenID)
+	if err := env.SendCardWithText(context.Background(), in, env.newReplier(context.Background(), in), card, keyboard, "2026-09-17 的课表"); err != nil {
+		t.Fatalf("SendCardWithText: %v", err)
+	}
+	reply := waitMessage(t, fake)
+	if reply["msg_type"] != float64(7) {
+		t.Fatalf("reply = %+v", reply)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.uploads) != 1 || len(fake.partBodies) != 1 {
+		t.Fatalf("uploads=%d parts=%d", len(fake.uploads), len(fake.partBodies))
+	}
+}
+
 func TestAllReplyFormatsRejectCanceledWorkBeforeBudget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -180,8 +229,8 @@ func TestAllReplyFormatsRejectCanceledWorkBeforeBudget(t *testing.T) {
 	calls := []func() error{
 		func() error { return r.Reply(ctx, "text") },
 		func() error { return r.ReplyMarkdown(ctx, "**markdown**") },
-		func() error { return r.ReplyImage(ctx, "https://cards.example.com/image.jpg") },
-		func() error { return r.ReplyFile(ctx, "https://cards.example.com/schedule.ics", "schedule.ics") },
+		func() error { return r.ReplyImage(ctx, "/tmp/image.jpg") },
+		func() error { return r.ReplyFile(ctx, "/tmp/schedule.ics", "schedule.ics") },
 	}
 	for _, call := range calls {
 		if err := call(); !errors.Is(err, context.Canceled) || r.seq != 0 {

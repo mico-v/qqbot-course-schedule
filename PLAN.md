@@ -244,7 +244,7 @@ HTTP 错误统一包含 `error` 和 `code`；revision 冲突返回 409，失效 
 | 互动事件 | `INTERACTION_CREATE`，先 ACK |
 | 单聊消息 | 接收后忽略 |
 | 文本/Markdown | 群消息 `msg_type=0/2` |
-| 图片/文件 | URL 上传后 `msg_type=7` |
+| 图片/文件 | 本地文件按 QQ 官方流程分片上传后 `msg_type=7` |
 | 被动回复 | `msg_id` 或 `event_id`，5 分钟窗口 |
 | 指令面板 | 仅 `scope=group` |
 | 自定义菜单 | 不在当前产品范围 |
@@ -307,7 +307,7 @@ Web 必须通过 lint、Vitest、typecheck、build 和 `web/dist` 一致性检�
 | D5 | SQLite 单连接、显式 SQL、单实例 |
 | D6 | schema v7 为当前模型，v6 只用于迁移/回滚 |
 | D7 | 纯 Go 图片渲染，不做浏览器渲染 |
-| D8 | 图片/文件通过公网 URL 上传 |
+| D8 | 群图片/文件通过 QQ 官方分片上传，不依赖公网 URL；`public_base_url` 仅用于公开链接和 Markdown 图片 |
 | D9 | 管理员名单优先于平台群角色 |
 | D10 | 管理台和公开编辑共用 revision 语义 |
 | D11 | 不恢复主动推送 |

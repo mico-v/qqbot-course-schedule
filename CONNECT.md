@@ -41,8 +41,8 @@ cloudflared tunnel --url http://127.0.0.1:18080
 两种接入方式，由 `event_mode` 选择（默认 `webhook`）：
 
 - `webhook`：平台回调到公网 HTTPS 地址（下一节）。
-- `websocket`：服务主动连接平台网关，不需要公网回调地址；图片和文件仍依赖
-  `public_base_url` 对应的可达 HTTPS 地址。
+- `websocket`：服务主动连接平台网关，不需要公网回调地址；群内图片和文件通过
+  QQ 官方分片上传发送，不依赖 `public_base_url`。
 - `both`：两条同时开，重复事件按事件 id 去重。
 
 只有 `webhook` 和 `both` 会挂载 `/webhook`；纯 `websocket` 模式访问 `/webhook`
@@ -56,8 +56,10 @@ WebSocket 接入要点：
 - 心跳按 Hello 的 `heartbeat_interval` 发送；断线重连优先 Resume（携带 `session_id` 与 `seq`），
   会话失效（op=9）则清空会话重新 Identify。
 - 同一个 AppID 只能有一条有效网关连接，不要在别处再连同一个机器人。
-- 图片与文件仍通过 `public_base_url` 的 `/images/*`、`/files/*` 供平台拉取；
-  该地址不可达时图片/文件发送会失败。
+- 图片与文件先调用群上传预准备接口，再逐片 PUT 并确认，最后合并为 `file_info`
+  后发送，不需要公网图床。
+- 配置 `public_base_url` 时，带说明或按钮的卡片仍可用 Markdown 图片展示；
+  留空时卡片降级为本地图片分片上传，说明/按钮能力按现有发送降级策略处理。
 
 ## 3.1 回调（webhook 模式）
 
@@ -92,7 +94,7 @@ go run ./cmd/bot
 | `bind` | 生产建议 `127.0.0.1` |
 | `port` | 默认 `18080`；直接对外时必须是 80/443/8080/8443 |
 | `appid` / `secret` | 平台凭据；`secret` 同时用于 Webhook 验签 |
-| `public_base_url` | 图片和文件对外 URL |
+| `public_base_url` | 可选公开地址；用于公开编辑链接和 Markdown 图片嵌入 |
 | `event_mode` | `webhook`（默认）/ `websocket` / `both`，选择事件接入方式 |
 | `database` | SQLite 路径 |
 | `data_dir` | 图片、文件、头像与失败 ICS |
@@ -157,7 +159,7 @@ sqlite3 /opt/qqbot-course-schedule/data/course_schedule.sqlite3 \
 | 平台保存回调失败 | 服务在线、域名/端口、op=13、反向代理 body |
 | Webhook 401 | `secret`、签名头、原始 body |
 | 群内无响应 | 机器人是否进群、是否 @、事件是否订阅；`event_mode` 为 `websocket` 时看日志「gateway 已就绪」 |
-| 图片发送失败 | `public_base_url`、`/images/*`、`/files/*` |
+| 图片发送失败 | 查看预上传、分片 PUT、分片确认和合并错误；使用 Markdown 图片时再检查 `public_base_url` |
 | 管理台不可用 | `admin_password`、代理、loopback 限制 |
 | 导入失败 | ICS 编码/格式，查看 `data/failed_ics/` 和日志 |
 | 启动失败 | `config.json` 和完整启动错误 |

@@ -83,7 +83,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<你的域名>/webhook 
 - `event_mode=websocket` 时服务主动连接平台网关，`/webhook` 返回 404；
   `event_mode=webhook` 或 `both` 时，平台回调填 `https://<你的域名>/webhook`
   （Caddy 443，符合平台要求）。
-- `public_base_url` 填最终对外地址，卡片图片和导出文件依赖它。
+- `public_base_url` 可选，仅公开编辑链接和 Markdown 图片嵌入依赖它；群卡片图片、
+  时间线、榜单和导出文件使用 QQ 官方本地文件分片上传，不需要域名或图床。
 
 ## 运维
 

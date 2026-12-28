@@ -5,6 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	groupFileTypeImage = 1
+	groupFileTypeFile  = 4
 )
 
 type mediaUploadResponse struct {
@@ -24,9 +31,9 @@ type mediaMessage struct {
 	MsgSeq  int          `json:"msg_seq,omitempty"`
 }
 
-// SendGroupImage uploads an image by public URL and sends it to a group.
-func (c *Client) SendGroupImage(ctx context.Context, groupOpenID, imageURL, msgID string, msgSeq int) error {
-	fileInfo, err := c.uploadMediaByURL(ctx, fmt.Sprintf("/v2/groups/%s/files", url.PathEscape(groupOpenID)), 1, imageURL)
+// SendGroupImage uploads a local image file in chunks and sends it to a group.
+func (c *Client) SendGroupImage(ctx context.Context, groupOpenID, imagePath, msgID string, msgSeq int) error {
+	fileInfo, err := c.uploadGroupMedia(ctx, groupOpenID, groupFileTypeImage, imagePath, "")
 	if err != nil {
 		return err
 	}
@@ -43,8 +50,8 @@ func (c *Client) SendC2CImage(ctx context.Context, userOpenID, imageURL, msgID s
 }
 
 // SendGroupImageEvent replies to an interaction event with an image.
-func (c *Client) SendGroupImageEvent(ctx context.Context, groupOpenID, imageURL, eventID string) error {
-	fileInfo, err := c.uploadMediaByURL(ctx, fmt.Sprintf("/v2/groups/%s/files", url.PathEscape(groupOpenID)), 1, imageURL)
+func (c *Client) SendGroupImageEvent(ctx context.Context, groupOpenID, imagePath, eventID string) error {
+	fileInfo, err := c.uploadGroupMedia(ctx, groupOpenID, groupFileTypeImage, imagePath, "")
 	if err != nil {
 		return err
 	}
@@ -60,9 +67,12 @@ func (c *Client) SendC2CImageEvent(ctx context.Context, userOpenID, imageURL, ev
 	return c.sendMedia(ctx, fmt.Sprintf("/v2/users/%s/messages", url.PathEscape(userOpenID)), fileInfo, "", eventID, 1)
 }
 
-// SendGroupFile uploads a file by public URL and sends it to a group.
-func (c *Client) SendGroupFile(ctx context.Context, groupOpenID, fileURL, fileName, msgID string, msgSeq int) error {
-	fileInfo, err := c.uploadFileByURL(ctx, fmt.Sprintf("/v2/groups/%s/files", url.PathEscape(groupOpenID)), fileURL, fileName)
+// SendGroupFile uploads a local file in chunks and sends it to a group.
+func (c *Client) SendGroupFile(ctx context.Context, groupOpenID, filePath, fileName, msgID string, msgSeq int) error {
+	if strings.TrimSpace(fileName) == "" {
+		fileName = filepath.Base(filePath)
+	}
+	fileInfo, err := c.uploadGroupMedia(ctx, groupOpenID, groupFileTypeFile, filePath, fileName)
 	if err != nil {
 		return err
 	}

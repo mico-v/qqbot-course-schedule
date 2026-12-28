@@ -52,6 +52,7 @@ type Env struct {
 // RenderedCard is a card image ready to send, including the dimensions the
 // platform must use when embedding it in a Markdown message.
 type RenderedCard struct {
+	Path   string
 	URL    string
 	Width  int
 	Height int
@@ -152,7 +153,11 @@ func (e *Env) newReplier(ctx context.Context, in *Inbound) *Replier {
 
 // PublicImageURL builds the public URL of a generated card.
 func (e *Env) PublicImageURL(name string) string {
-	return e.PublicBaseURLForLinks() + "/images/" + name
+	base := e.PublicBaseURLForLinks()
+	if base == "" {
+		return ""
+	}
+	return base + "/images/" + name
 }
 
 // PublicBaseURLForLinks returns the service origin used in public links.

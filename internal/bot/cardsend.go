@@ -25,7 +25,7 @@ func (e *Env) SendCardWithText(ctx context.Context, in *Inbound, r *Replier, car
 		return err
 	}
 	caption = strings.TrimSpace(caption)
-	if caption != "" || (e.Buttons && keyboard != nil) {
+	if card.URL != "" && (caption != "" || (e.Buttons && keyboard != nil)) {
 		content := fmt.Sprintf("![课程表 #%dpx #%dpx](%s)", card.Width, card.Height, card.URL)
 		content = withCardCaption(caption, content)
 		start := time.Now()
@@ -40,7 +40,7 @@ func (e *Env) SendCardWithText(ctx context.Context, in *Inbound, r *Replier, car
 		slog.Warn("card Markdown failed; falling back to media", "err", err)
 	}
 	// ReplyImage measures its final send; do not overwrite that duration.
-	return r.ReplyImage(ctx, card.URL)
+	return r.ReplyImage(ctx, card.Path)
 }
 
 // tryMarkdown shares keyboard downgrade behavior between cards and day lists.

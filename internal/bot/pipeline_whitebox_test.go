@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,6 +34,9 @@ END:VCALENDAR
 
 type fakeQQ struct {
 	mu             sync.Mutex
+	prepares       []map[string]any
+	partFinishes   []map[string]any
+	partBodies     [][]byte
 	uploads        []map[string]any
 	messages       []map[string]any
 	memberCalls    []string
@@ -102,6 +106,43 @@ func (f *fakeQQ) handler() http.Handler {
 			"bot":           false,
 			"union_openid":  unionID,
 		})
+	})
+	mux.HandleFunc("/v2/groups/GROUP/upload_prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.prepares = append(f.prepares, body)
+		f.mu.Unlock()
+		fileSize, _ := body["file_size"].(string)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"upload_id":  "upload-1",
+			"block_size": fileSize,
+			"parts": []map[string]any{{
+				"index":         0,
+				"presigned_url": "http://" + r.Host + "/upload/GROUP/0",
+				"block_size":    fileSize,
+			}},
+			"upload_config": map[string]any{
+				"concurrency":   1,
+				"retry_timeout": 0,
+				"retry_delay":   0,
+			},
+		})
+	})
+	mux.HandleFunc("/upload/GROUP/0", func(w http.ResponseWriter, r *http.Request) {
+		content, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.partBodies = append(f.partBodies, content)
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("/v2/groups/GROUP/upload_part_finish", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.partFinishes = append(f.partFinishes, body)
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{})
 	})
 	mux.HandleFunc("/v2/groups/GROUP/files", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -237,6 +278,7 @@ func TestImportThenDayCardPipeline(t *testing.T) {
 	t.Cleanup(icsServer.Close)
 
 	env, message := newTestEnv(t, fake, apiServer.URL)
+	env.PublicBaseURL = ""
 	handler := NewDefaultHandler(env)
 	ctx := context.Background()
 
@@ -274,18 +316,73 @@ func TestImportThenDayCardPipeline(t *testing.T) {
 	if len(fake.uploads) != 1 {
 		t.Fatalf("uploads = %d, want 1", len(fake.uploads))
 	}
-	uploadURL, _ := fake.uploads[0]["url"].(string)
-	if !strings.HasPrefix(uploadURL, "https://cards.example.com/images/schedule_20260917_") {
-		t.Errorf("upload url = %q", uploadURL)
+	if len(fake.prepares) != 1 {
+		t.Fatalf("prepares = %d, want 1", len(fake.prepares))
+	}
+	fileName, _ := fake.prepares[0]["file_name"].(string)
+	if !strings.HasPrefix(fileName, "schedule_20260917_") {
+		t.Errorf("upload file_name = %q", fileName)
+	}
+	if fileType, _ := fake.prepares[0]["file_type"].(float64); fileType != 1 {
+		t.Errorf("prepare file_type = %v, want 1", fileType)
+	}
+	if uploadID, _ := fake.uploads[0]["upload_id"].(string); uploadID != "upload-1" {
+		t.Errorf("completion upload_id = %q", uploadID)
 	}
 	if fileType, _ := fake.uploads[0]["file_type"].(float64); fileType != 1 {
-		t.Errorf("file_type = %v, want 1", fake.uploads[0]["file_type"])
+		t.Errorf("completion file_type = %v, want 1", fileType)
+	}
+	if len(fake.partBodies) != 1 || len(fake.partBodies[0]) < 2 || fake.partBodies[0][0] != 0xff || fake.partBodies[0][1] != 0xd8 {
+		t.Fatalf("part bodies do not contain a JPEG: %d", len(fake.partBodies))
+	}
+	if len(fake.partFinishes) != 1 || fake.partFinishes[0]["upload_id"] != "upload-1" {
+		t.Fatalf("part finishes = %+v", fake.partFinishes)
 	}
 
 	// 3. The generated image is served from the images directory.
-	name := strings.TrimPrefix(uploadURL, "https://cards.example.com/images/")
-	if _, err := filepath.Glob(filepath.Join(env.ImagesDir, name)); err != nil {
-		t.Fatalf("image file missing: %v", err)
+	files, err := filepath.Glob(filepath.Join(env.ImagesDir, "schedule_20260917_*.jpg"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("image files = %v, err = %v", files, err)
+	}
+}
+
+func TestScheduleExportUploadsLocalICS(t *testing.T) {
+	fake := newFakeQQ()
+	apiServer := httptest.NewServer(fake.handler())
+	t.Cleanup(apiServer.Close)
+	icsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(testICS))
+	}))
+	t.Cleanup(icsServer.Close)
+
+	env, message := newTestEnv(t, fake, apiServer.URL)
+	env.PublicBaseURL = ""
+	handler := NewDefaultHandler(env)
+	ctx := context.Background()
+	if err := env.ImportICS(ctx, message, NewReplier(message, env.Client), Attachment{
+		URL:      icsServer.URL + "/schedule.ics",
+		Filename: "schedule.ics",
+	}); err != nil {
+		t.Fatalf("ImportICS: %v", err)
+	}
+	_ = waitMessage(t, fake)
+
+	export := freshMessage(message)
+	if err := handler.handleExportCommand(ctx, export, NewReplier(export, env.Client)); err != nil {
+		t.Fatalf("handleExportCommand: %v", err)
+	}
+	reply := waitMessage(t, fake)
+	if reply["msg_type"] != float64(7) {
+		t.Fatalf("export reply = %+v", reply)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.prepares) != 1 || fake.prepares[0]["file_type"] != float64(4) ||
+		fake.prepares[0]["file_name"] != "小明-课表.ics" {
+		t.Fatalf("prepare = %+v", fake.prepares)
+	}
+	if len(fake.partBodies) != 1 || !strings.Contains(string(fake.partBodies[0]), "BEGIN:VCALENDAR") {
+		t.Fatalf("uploaded export = %q", fake.partBodies)
 	}
 }
 
@@ -472,9 +569,9 @@ func TestDayOffAndRankPipeline(t *testing.T) {
 	if len(fake.uploads) == 0 {
 		t.Fatal("rank card was not uploaded")
 	}
-	last := fake.uploads[len(fake.uploads)-1]
-	if url, _ := last["url"].(string); !strings.Contains(url, "/images/rank_") {
-		t.Fatalf("rank upload url = %q", url)
+	last := fake.prepares[len(fake.prepares)-1]
+	if name, _ := last["file_name"].(string); !strings.HasPrefix(name, "rank_") {
+		t.Fatalf("rank upload file_name = %q", name)
 	}
 }
 

@@ -10,20 +10,21 @@ import (
 	"time"
 )
 
-const publicFileTTL = 24 * time.Hour
+const exportFileTTL = 24 * time.Hour
 
-// SavePublicFile writes an export to data/files and returns its public URL.
-func (e *Env) SavePublicFile(content, extension string) (string, error) {
+// SaveFile writes an export to data/files and returns its local path.
+func (e *Env) SaveFile(content, extension string) (string, error) {
 	dir := e.filesDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("创建导出目录失败: %w", err)
 	}
-	prunePublicFiles(dir)
+	pruneFiles(dir)
 	name := randomFileName(extension)
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", fmt.Errorf("写入导出文件失败: %w", err)
 	}
-	return e.PublicBaseURLForLinks() + "/files/" + name, nil
+	return path, nil
 }
 
 func (e *Env) filesDir() string {
@@ -41,7 +42,7 @@ func randomFileName(extension string) string {
 	return "schedule_" + hex.EncodeToString(buf) + extension
 }
 
-func prunePublicFiles(dir string) {
+func pruneFiles(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -55,7 +56,7 @@ func prunePublicFiles(dir string) {
 		if err != nil {
 			continue
 		}
-		if now.Sub(info.ModTime()) > publicFileTTL {
+		if now.Sub(info.ModTime()) > exportFileTTL {
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}

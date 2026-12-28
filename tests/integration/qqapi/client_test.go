@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -17,6 +19,8 @@ func TestClientMessageMediaMenuAndRetry(t *testing.T) {
 	tokenRequests := 0
 	menuRequests := 0
 	messageBodies := make([]map[string]any, 0, 2)
+	fileUploads := 0
+	partUploads := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/app/getAppAccessToken":
@@ -33,7 +37,31 @@ func TestClientMessageMediaMenuAndRetry(t *testing.T) {
 			messageBodies = append(messageBodies, body)
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": "sent"})
+		case r.URL.Path == "/v2/groups/G1/upload_prepare":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			fileSize, _ := body["file_size"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"upload_id":  "upload-1",
+				"block_size": fileSize,
+				"parts": []map[string]any{{
+					"index":         0,
+					"presigned_url": "http://" + r.Host + "/upload/G1/0",
+					"block_size":    fileSize,
+				}},
+				"upload_config": map[string]any{"retry_timeout": 0, "retry_delay": 0},
+			})
+		case r.URL.Path == "/upload/G1/0" && r.Method == http.MethodPut:
+			mu.Lock()
+			partUploads++
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/v2/groups/G1/upload_part_finish":
+			_ = json.NewEncoder(w).Encode(map[string]any{})
 		case r.URL.Path == "/v2/groups/G1/files":
+			mu.Lock()
+			fileUploads++
+			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]string{"file_info": "file-info"})
 		case r.URL.Path == "/interactions/INT1":
 			_ = json.NewEncoder(w).Encode(map[string]any{})
@@ -74,7 +102,11 @@ func TestClientMessageMediaMenuAndRetry(t *testing.T) {
 	if err := client.SendGroupMarkdown(ctx, "G1", "# 课表", nil, "msg-2", 2); err != nil {
 		t.Fatalf("SendGroupMarkdown: %v", err)
 	}
-	if err := client.SendGroupImage(ctx, "G1", "https://example/card.jpg", "msg-3", 3); err != nil {
+	imagePath := filepath.Join(t.TempDir(), "card.jpg")
+	if err := os.WriteFile(imagePath, []byte{0xff, 0xd8, 0xff, 0xd9}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendGroupImage(ctx, "G1", imagePath, "msg-3", 3); err != nil {
 		t.Fatalf("SendGroupImage: %v", err)
 	}
 	if err := client.AckInteraction(ctx, "INT1"); err != nil {
@@ -100,6 +132,9 @@ func TestClientMessageMediaMenuAndRetry(t *testing.T) {
 	}
 	if len(messageBodies) != 3 {
 		t.Fatalf("message bodies = %d, want 3", len(messageBodies))
+	}
+	if fileUploads != 1 || partUploads != 1 {
+		t.Fatalf("file uploads = %d, part uploads = %d", fileUploads, partUploads)
 	}
 	if messageBodies[2]["msg_type"] != float64(7) {
 		t.Fatalf("media message = %+v", messageBodies[2])
